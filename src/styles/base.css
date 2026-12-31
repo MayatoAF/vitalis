@@ -1019,3 +1019,24 @@ svg {
   background: var(--rose);
 }
 
+
+/* Impressão: só a área do relatório vai para o papel/PDF */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0;
+    padding: 24px;
+    color: #111;
+    background: #fff;
+  }
+  .print-area .muted {
+    color: #444 !important;
+  }
+}
