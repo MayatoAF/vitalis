@@ -22,14 +22,12 @@ function walk(dir: string, base = dir): string[] {
  */
 export function vitalisPwa(): Plugin {
   let outDir = 'dist';
-  let root = process.cwd();
 
   return {
     name: 'vitalis-pwa',
     apply: 'build',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir);
-      root = config.root;
     },
     closeBundle() {
       const files = walk(outDir)
@@ -51,7 +49,6 @@ export function vitalisPwa(): Plugin {
         .replace('__BUILD_TIME__', new Date().toISOString());
 
       writeFileSync(join(outDir, 'sw.js'), sw, 'utf8');
-      // eslint-disable-next-line no-console
       console.log(`\n  \x1b[32m✓ PWA\x1b[0m service worker com ${files.length} arquivos precacheados (versão ${version})`);
     },
   };
