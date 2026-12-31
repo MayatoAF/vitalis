@@ -15,7 +15,7 @@ PWA de cuidado diário para acompanhar **calorias, hidratação, carboidratos e 
 | Área | Recursos |
 | --- | --- |
 | **Hoje** | Resumo do dia com orbe 3D reativo, metas, atalhos de registro e linha do tempo |
-| **Nutrição** | Diário por refeição, base com 112 alimentos brasileiros (busca sem acento, recentes e frequentes), repetir refeição de ontem, refeições salvas, porções, macros, fibras, açúcar/sódio, gráfico semanal, alimentos personalizados editáveis e exercício no balanço calórico |
+| **Nutrição** | Diário por refeição, base com 695 alimentos (TACO/NEPA-UNICAMP + curados com porções caseiras) (busca sem acento, recentes e frequentes), repetir refeição de ontem, refeições salvas, porções, macros, fibras, açúcar/sódio, gráfico semanal, alimentos personalizados editáveis e exercício no balanço calórico |
 | **Hidratação** | Copo 3D com nível animado, atalhos (200–750 ml), volume personalizado, média de 7 dias e histórico |
 | **Carboidratos** | Total por refeição, estimativa de bolus por refeição e calculadora com relação carbo/insulina, fator de sensibilidade, insulina ativa estimada das doses registradas, tetos de sanidade e confirmação antes de registrar a dose |
 | **Glicemia** | Curva 3D das leituras, leituras na meta, GMI (só com 14+ leituras em 14 dias), variabilidade (CV), médias por contexto e histórico editável |
