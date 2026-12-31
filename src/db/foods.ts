@@ -1,5 +1,5 @@
 import type { Food, Nutrition100, Portion } from './types';
-import { TACO_ROWS } from './taco-foods';
+import { TACO_PORTIONS, TACO_ROWS } from './taco-foods';
 
 type Row = [name: string, category: string, kcal: number, carbs: number, protein: number, fat: number, fiber: number, portions?: Portion[]];
 
@@ -159,21 +159,87 @@ const CURATED: Food[] = ROWS.map((row) => {
 });
 
 /**
+ * Porções caseiras usuais por tipo de alimento, para os itens da TACO sem
+ * medida da POF. São aproximações de referência (a pessoa ajusta os gramas
+ * ao registrar); a porção de 100 g sempre acompanha.
+ */
+function genericPortions(name: string, category: string): Portion[] {
+  const n = slug(name);
+  const has = (...words: string[]) => words.some((word) => n.includes(word));
+  const base: Portion[] = [{ label: '1 porção (100 g)', grams: 100 }];
+  if (category === 'Bebidas') {
+    if (has('refrigerante', 'cerveja')) return [P('1 lata', 350), P('1 copo', 200), ...base];
+    if (has('vinho')) return [P('1 taça', 150), ...base];
+    if (has('cafe', 'cha')) return [P('1 xícara', 150), ...base];
+    return [P('1 copo', 200), ...base];
+  }
+  if (category === 'Laticínios') {
+    if (has('leite')) return [P('1 copo', 200), ...base];
+    if (has('iogurte', 'coalhada')) return [P('1 pote', 170), ...base];
+    if (has('manteiga', 'margarina')) return [P('1 ponta de faca', 10), COLHER(20), ...base];
+    if (has('queijo', 'ricota')) return [P('1 fatia', 30), ...base];
+    return [COLHER(20), ...base];
+  }
+  if (category === 'Proteínas') {
+    if (has('ovo')) return [P('1 unidade', 50), ...base];
+    if (has('presunto', 'mortadela', 'salame', 'peito-de-peru', 'blanquet')) return [P('1 fatia', 20), ...base];
+    if (has('sardinha', 'atum')) return [P('1 lata drenada', 100), ...base];
+    return [P('1 filé/bife', 100), P('1 filé grande', 150), ...base];
+  }
+  if (category === 'Cereais') {
+    if (has('feijao', 'lentilha', 'grao-de-bico', 'ervilha', 'soja', 'fava')) return [P('1 concha', 90), COLHER(25), ...base];
+    if (has('farinha', 'farelo', 'aveia', 'fuba', 'amido', 'polvilho', 'granola')) return [COLHER(15), P('1 xícara', 80), ...base];
+    if (has('pao')) return [P('1 unidade', 50), P('1 fatia', 25), ...base];
+    if (has('biscoito', 'bolacha', 'torrada')) return [P('1 unidade', 10), P('4 unidades', 40), ...base];
+    if (has('macarrao', 'massa', 'espaguete', 'lasanha', 'nhoque')) return [P('1 pegador', 110), ...base];
+    if (has('arroz', 'risoto', 'cuscuz', 'quinoa')) return [P('1 escumadeira', 80), COLHER(25), ...base];
+    return [COLHER(25), ...base];
+  }
+  if (category === 'Vegetais') {
+    if (has('alface', 'rucula', 'agriao', 'espinafre', 'couve', 'acelga', 'repolho', 'chicoria', 'almeirao')) {
+      return [P('1 prato de folhas', 40), ...base];
+    }
+    return [P('1 xícara', 90), COLHER(30), ...base];
+  }
+  if (category === 'Frutas') {
+    if (has('melancia', 'melao', 'abacaxi', 'mamao', 'manga')) return [P('1 fatia', 150), ...base];
+    if (has('suco')) return [P('1 copo', 200), ...base];
+    if (has('passa', 'seca', 'desidratada', 'cristalizada')) return [P('1 punhado', 30), ...base];
+    return [P('1 unidade média', 100), ...base];
+  }
+  // Preparados
+  if (has('sopa', 'caldo', 'canja')) return [P('1 prato fundo', 300), ...base];
+  if (has('pizza')) return [P('1 fatia', 100), ...base];
+  if (has('bolo', 'torta')) return [P('1 fatia', 80), ...base];
+  if (has('oleo', 'azeite', 'banha')) return [P('1 fio', 8), COLHER(13), ...base];
+  if (has('acucar', 'mel', 'melado', 'rapadura')) return [COLHER(15), ...base];
+  if (has('castanha', 'amendoim', 'noz', 'amendoa', 'avela', 'pistache')) return [P('1 punhado', 30), ...base];
+  if (has('sorvete', 'picole')) return [P('1 bola', 60), ...base];
+  if (has('chocolate', 'bombom', 'brigadeiro')) return [P('1 unidade', 25), ...base];
+  return [P('1 colher de servir', 40), ...base];
+}
+
+/**
  * Base TACO completa (NEPA/UNICAMP, 4ª ed. 2011 — ver taco-foods.ts).
- * Os curados acima têm prioridade quando o nome coincide, porque trazem
- * porções caseiras; os demais alimentos da tabela entram com porção de 100 g
- * e sódio da tabela original.
+ * Os curados acima têm prioridade quando o nome coincide. Porções: medidas
+ * caseiras da POF/IBGE quando há casamento inequívoco; senão, porções usuais
+ * por categoria. Sódio vem da tabela original.
  */
 const curatedSlugs = new Set(CURATED.map((food) => slug(food.name)));
 const TACO_FOODS: Food[] = TACO_ROWS.filter(([name]) => !curatedSlugs.has(slug(name))).map(
-  ([name, category, kcal, carbs, protein, fat, fiber, sodium]) => ({
-    id: `seed-${slug(name)}`,
-    name,
-    category,
-    per100: { kcal, carbs, protein, fat, fiber, ...(sodium > 0 ? { sodium } : {}) },
-    portions: [{ label: '1 porção (100 g)', grams: 100 }],
-    favorite: false,
-  }),
+  ([name, category, kcal, carbs, protein, fat, fiber, sodium]) => {
+    const pofPortions = TACO_PORTIONS[slug(name)];
+    return {
+      id: `seed-${slug(name)}`,
+      name,
+      category,
+      per100: { kcal, carbs, protein, fat, fiber, ...(sodium > 0 ? { sodium } : {}) },
+      portions: pofPortions?.length
+        ? [...pofPortions, { label: '1 porção (100 g)', grams: 100 }]
+        : genericPortions(name, category),
+      favorite: false,
+    };
+  },
 );
 
 export const SEED_FOODS: Food[] = [...CURATED, ...TACO_FOODS];
@@ -181,4 +247,4 @@ export const SEED_FOODS: Food[] = [...CURATED, ...TACO_FOODS];
 export const FOOD_CATEGORIES = ['Todos', 'Recentes', 'Frequentes', 'Favoritos', 'Cereais', 'Frutas', 'Vegetais', 'Proteínas', 'Laticínios', 'Bebidas', 'Preparados', 'Meus alimentos'];
 
 /** Suba este número ao alterar a base: usuários existentes recebem a atualização sem perder favoritos/personalizados. */
-export const SEED_VERSION = 3;
+export const SEED_VERSION = 4;
