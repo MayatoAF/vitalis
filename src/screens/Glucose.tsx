@@ -5,16 +5,20 @@ import { GLUCOSE_CONTEXTS, type GlucoseContext } from '../db/types';
 import { addDays, formatDateShort, relativeDayLabel, timeLabel, todayISO } from '../domain/dates';
 import { glucoseStats, glucoseStatus } from '../domain/health';
 import { glucoseSeries, lastGlucose } from '../domain/selectors';
-import { GlucoseScene } from '../three/GlucoseScene';
+import { GlucoseScene } from '../three/LazyScenes';
 import { Icon } from '../components/Icon';
 import { Button, Card, CardHead, Chip, EmptyState, ScreenHead, Stat } from '../components/ui';
 import { StackedBar } from '../components/charts';
-import { AddGlucoseSheet } from '../components/AddSheets';
+import { AddGlucoseSheet, EditLogSheet } from '../components/LazySheets';
+import { useDeleteLog } from '../components/useDeleteLog';
+import type { LogEntry } from '../db/types';
 
 export function GlucoseScreen() {
   const { profile, logs, actions } = useApp();
   const { toast } = useToast();
+  const deleteLog = useDeleteLog();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<LogEntry | null>(null);
 
   const low = profile?.glucoseLow ?? 70;
   const high = profile?.glucoseHigh ?? 180;
@@ -22,6 +26,9 @@ export function GlucoseScreen() {
   const weekReadings = useMemo(() => readings.filter((reading) => reading.date >= addDays(todayISO(), -6)), [readings]);
   const last = useMemo(() => lastGlucose(logs), [logs]);
   const stats = useMemo(() => glucoseStats(weekReadings.map((reading) => reading.mgdl), low, high), [weekReadings, low, high]);
+  // GMI só faz sentido com volume de leituras (foi criado para CGM): exige 14+ em 14 dias.
+  const stats14 = useMemo(() => glucoseStats(readings.map((reading) => reading.mgdl), low, high), [readings, low, high]);
+  const showGmi = stats14.count >= 14;
   const status = last ? glucoseStatus(last.mgdl, low, high) : null;
 
   const grouped = useMemo(() => {
@@ -41,7 +48,7 @@ export function GlucoseScreen() {
     <>
       <ScreenHead
         eyebrow="Glicemia"
-        title="Tempo na meta"
+        title="Leituras na meta"
         subtitle={`Alvo ${low}–${high} mg/dL · ${stats.count} leituras em 7 dias`}
         actions={
           <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
@@ -80,7 +87,9 @@ export function GlucoseScreen() {
                 {stats.count ? Math.round(stats.avg) : '—'}
                 <small>mg/dL</small>
               </div>
-              <div className="stat__hint">GMI {stats.count ? stats.gmi.toFixed(1) : '—'}%</div>
+              <div className="stat__hint">
+                {showGmi ? `GMI ${stats14.gmi.toFixed(1)}% (14 dias)` : `GMI após 14 leituras (${stats14.count}/14)`}
+              </div>
             </div>
           </div>
 
@@ -110,7 +119,7 @@ export function GlucoseScreen() {
 
         <div className="stack">
           <Card>
-            <CardHead title="Tempo na meta" icon="target" sub="Últimos 7 dias" />
+            <CardHead title="Leituras na meta" icon="target" sub="Últimos 7 dias · leituras pontuais, não CGM" />
             <StackedBar
               ariaLabel="Distribuição do tempo na meta"
               parts={[
@@ -122,7 +131,7 @@ export function GlucoseScreen() {
             <div className="stat-grid" style={{ marginTop: 14 }}>
               <Stat label="Mínima" value={stats.count ? stats.min : '—'} unit="mg/dL" hint="7 dias" />
               <Stat label="Máxima" value={stats.count ? stats.max : '—'} unit="mg/dL" hint="7 dias" />
-              <Stat label="Variabilidade" value={stats.count ? `${Math.round(stats.cv)}` : '—'} unit="%" hint="CV — ideal < 36%" />
+              <Stat label="Variabilidade" value={stats.count >= 7 ? `${Math.round(stats.cv)}` : '—'} unit="%" hint={stats.count >= 7 ? 'CV — ideal < 36%' : 'CV após 7 leituras'} />
             </div>
           </Card>
 
@@ -183,7 +192,10 @@ export function GlucoseScreen() {
                             {reading.note ? ` · ${reading.note}` : ''}
                           </div>
                         </div>
-                        <button type="button" className="log-item__del" onClick={() => void actions.deleteLog(reading.id)} aria-label="Remover leitura">
+                        <button type="button" className="log-item__del" onClick={() => setEditing(reading)} aria-label="Editar leitura">
+                          <Icon name="edit" />
+                        </button>
+                        <button type="button" className="log-item__del" onClick={() => void deleteLog(reading, 'Leitura removida')} aria-label="Remover leitura">
                           <Icon name="trash" />
                         </button>
                       </div>
@@ -211,7 +223,9 @@ export function GlucoseScreen() {
         <div className="row tiny muted" style={{ gap: 8, alignItems: 'flex-start' }}>
           <Icon name="info" size={14} />
           <span>
-            GMI (Índice de Gestão da Glicemia) estima a hemoglobina glicada a partir da média das leituras — é uma referência, não um exame.
+            GMI (Índice de Gestão da Glicemia) estima a hemoglobina glicada e foi criado para sensores contínuos (CGM) com 14+ dias de dados;
+            aqui ele só aparece com pelo menos 14 leituras em 14 dias e continua sendo uma referência, não um exame. Percentuais são de leituras
+            pontuais, não de tempo real na meta.
             As metas padrão (70–180 mg/dL) devem ser personalizadas com sua equipe de saúde.
           </span>
         </div>
@@ -220,11 +234,12 @@ export function GlucoseScreen() {
       <AddGlucoseSheet
         open={open}
         onClose={() => setOpen(false)}
-        onAdd={async (value, context, note) => {
-          await actions.addGlucose(value, context, note);
+        onAdd={async (value, context, note, when) => {
+          await actions.addGlucose(value, context, note, when);
           toast(`Leitura de ${value} mg/dL salva`, 'success');
         }}
       />
+      <EditLogSheet log={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
