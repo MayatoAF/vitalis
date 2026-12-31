@@ -26,6 +26,8 @@ export interface AppActions {
   addWeight: (kg: number, bodyFat?: number, when?: LogWhen) => Promise<void>;
   addInsulin: (units: number, insulinType: 'rapida' | 'basal', when?: LogWhen) => Promise<void>;
   addExercise: (activity: string, minutes: number, kcal: number, when?: LogWhen) => Promise<void>;
+  addHypo: (mgdl: number, treatmentGrams: number, resolvedMgdl?: number, when?: LogWhen) => Promise<void>;
+  importGlucose: (entries: { mgdl: number; createdAt: string; date: string }[]) => Promise<{ added: number; skipped: number }>;
   updateLog: (log: LogEntry) => Promise<void>;
   deleteLog: (id: string) => Promise<LogEntry | null>;
   restoreLog: (log: LogEntry) => Promise<void>;
@@ -266,6 +268,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [persistLog],
   );
 
+  const addHypo = useCallback(
+    async (mgdl: number, treatmentGrams: number, resolvedMgdl?: number, when?: LogWhen) => {
+      if (!Number.isFinite(mgdl) || mgdl <= 0) return;
+      const at = whenOrNow(when);
+      await persistLog({
+        id: makeId(), kind: 'hypo', date: at.date, createdAt: at.createdAt,
+        mgdl: Math.round(mgdl), treatmentGrams: Math.max(0, Math.round(treatmentGrams)),
+        ...(resolvedMgdl && resolvedMgdl > 0 ? { resolvedMgdl: Math.round(resolvedMgdl) } : {}),
+      });
+      // A leitura que resolveu também entra no histórico de glicemia
+      if (resolvedMgdl && resolvedMgdl > 0) {
+        await persistLog({ id: makeId(), kind: 'glucose', date: at.date, createdAt: new Date().toISOString(), mgdl: Math.round(resolvedMgdl), context: 'aleatorio', note: 'Após tratamento de hipoglicemia' });
+      }
+    },
+    [persistLog],
+  );
+
+  const importGlucose = useCallback(
+    async (entries: { mgdl: number; createdAt: string; date: string }[]) => {
+      const existing = new Set(
+        logsRef.current.filter((log) => log.kind === 'glucose').map((log) => `${log.createdAt}|${log.kind === 'glucose' ? log.mgdl : ''}`),
+      );
+      let added = 0;
+      let skipped = 0;
+      for (const entry of entries) {
+        if (existing.has(`${entry.createdAt}|${entry.mgdl}`)) { skipped += 1; continue; }
+        await db.putLog({ id: makeId(), kind: 'glucose', date: entry.date, createdAt: entry.createdAt, mgdl: entry.mgdl, context: 'aleatorio', note: 'Importado do sensor' });
+        added += 1;
+      }
+      if (added) { await refresh(); broadcast(); }
+      return { added, skipped };
+    },
+    [refresh, broadcast],
+  );
+
   const updateLog = useCallback(
     async (log: LogEntry) => {
       await persistLog(log);
@@ -421,6 +458,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addWeight,
         addInsulin,
         addExercise,
+        addHypo,
+        importGlucose,
         updateLog,
         deleteLog,
         restoreLog,
@@ -437,7 +476,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTheme,
       },
     }),
-    [ready, error, profile, logs, foods, savedMeals, goals, today, saveProfile, addMeal, addWater, addGlucose, addWeight, addInsulin, addExercise, updateLog, deleteLog, restoreLog, addCustomFood, updateFood, deleteFood, toggleFavorite, saveMealTemplate, deleteMealTemplate, loadDemo, clearAll, importBackup, refresh, setTheme],
+    [ready, error, profile, logs, foods, savedMeals, goals, today, saveProfile, addMeal, addWater, addGlucose, addWeight, addInsulin, addExercise, addHypo, importGlucose, updateLog, deleteLog, restoreLog, addCustomFood, updateFood, deleteFood, toggleFavorite, saveMealTemplate, deleteMealTemplate, loadDemo, clearAll, importBackup, refresh, setTheme],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
