@@ -358,8 +358,8 @@ const main = async () => {
   ];
   for (const [route, name] of routes) {
     await evaluate(`location.hash = '#/${route}'`);
-    await sleep(1200);
-    const ok = await evaluate(`!!document.querySelector('.page-head')`);
+    const ok = await waitFor(`!!document.querySelector('.page-head')`, 15000);
+    await sleep(600);
     check(`Tela ${route} renderiza`, ok);
     await screenshot(name);
   }
