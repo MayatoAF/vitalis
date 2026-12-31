@@ -535,6 +535,10 @@ export function SettingsScreen() {
               <span className="small muted">Dados</span>
               <span className="small strong">100% no dispositivo</span>
             </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Base de alimentos: Tabela Brasileira de Composição de Alimentos – TACO (NEPA/UNICAMP, 4ª edição, 2011),
+              reproduzida com citação da fonte, mais alimentos curados com porções caseiras.
+            </p>
             <div className="disclaimer" style={{ marginTop: 4 }}>
               <b>Uso educativo.</b> O Vitalis ajuda a organizar informações de saúde, mas não diagnostica, não prescreve e não substitui consulta com profissionais. Em emergências, procure atendimento imediatamente.
             </div>
