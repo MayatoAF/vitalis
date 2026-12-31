@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
-import { MEAL_TYPES } from '../db/types';
+import { MEAL_TYPES, type MealType } from '../db/types';
 import { ageLabel, minutesSince, todayISO } from '../domain/dates';
-import { bolusSuggestion, insulinOnBoard, progressPct } from '../domain/health';
+import { bolusParamsForMeal, bolusSuggestion, insulinOnBoard, progressPct } from '../domain/health';
+import { HypoSheet } from '../components/LazySheets';
 import { lastGlucose, mealsOfDate, mealsTotals } from '../domain/selectors';
 import { CarbsScene } from '../three/LazyScenes';
 import { Icon, type IconName } from '../components/Icon';
-import { Button, Card, CardHead, Chip, Field, ScreenHead, Stat } from '../components/ui';
+import { Button, Card, CardHead, Chip, Field, ScreenHead, Segmented, Stat } from '../components/ui';
 import { MacroBar } from '../components/ui';
 
 export function CarbsScreen() {
@@ -23,21 +24,25 @@ export function CarbsScreen() {
   const [confirming, setConfirming] = useState(false);
   const [hypoTreated, setHypoTreated] = useState(false);
   const [paramsChecked, setParamsChecked] = useState(false);
+  const [meal, setMeal] = useState<MealType>('almoco');
+  const [hypoOpen, setHypoOpen] = useState(false);
 
   const meals = useMemo(() => mealsOfDate(logs, todayISO()), [logs]);
   const totals = useMemo(() => mealsTotals(meals), [meals]);
   const todayCarbs = totals.carbs;
   const last = useMemo(() => lastGlucose(logs), [logs]);
 
-  // Sincroniza os campos editáveis quando o perfil salvo muda (ex.: confirmação de parâmetros).
+  // Sincroniza os campos editáveis quando o perfil salvo muda (ex.: confirmação
+  // de parâmetros) ou quando a refeição muda (ICR/ISF específicos por refeição).
   useEffect(() => {
     if (profile) {
+      const params = bolusParamsForMeal(profile, meal);
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIcr(String(profile.icr));
-      setIsf(String(profile.isf));
+      setIcr(String(params.icr));
+      setIsf(String(params.isf));
       setTarget(String(profile.targetGlucose));
     }
-  }, [profile]);
+  }, [profile, meal]);
 
   // Só pré-preenche com leitura recente (<= 30 min): glicemia velha não entra na correção.
   const lastAgeMin = last ? minutesSince(last.createdAt) : null;
@@ -74,7 +79,8 @@ export function CarbsScreen() {
   const mealRows = MEAL_TYPES.map((type) => {
     const typeMeals = meals.filter((meal) => meal.mealType === type.id);
     const typeTotals = mealsTotals(typeMeals);
-    const units = Number(icr) > 0 ? typeTotals.carbs / Number(icr) : 0;
+    const mealIcr = profile ? bolusParamsForMeal(profile, type.id).icr : Number(icr);
+    const units = mealIcr > 0 ? typeTotals.carbs / mealIcr : 0;
     return { ...type, kcal: typeTotals.kcal, carbs: typeTotals.carbs, units, count: typeMeals.length };
   });
 
@@ -156,7 +162,18 @@ export function CarbsScreen() {
             sub={hasDiabetes ? `Relação 1U : ${icr} g · sensibilidade 1U : ${isf} mg/dL` : 'Ajuste os parâmetros do seu plano'}
             action={<Chip tone="amber">Estimativa</Chip>}
           />
-          <div className="field-row">
+          <Segmented
+            ariaLabel="Refeição do bolus"
+            value={meal}
+            onChange={setMeal}
+            options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label.replace('Café da manhã', 'Café').replace('Lanches', 'Lanche') }))}
+          />
+          {profile && bolusParamsForMeal(profile, meal).specific ? (
+            <p className="field__hint" style={{ marginTop: 6 }}>
+              Usando ICR/ISF específicos desta refeição (Ajustes → Perfil clínico).
+            </p>
+          ) : null}
+          <div className="field-row" style={{ marginTop: 12 }}>
             <Field label="Carboidratos (g)" htmlFor="bolus-carbs">
               <input id="bolus-carbs" className="input" type="number" inputMode="decimal" min={0} max={300} value={carbs} onChange={(event) => setCarbs(event.target.value)} />
             </Field>
@@ -302,6 +319,9 @@ export function CarbsScreen() {
             </Button>
           )}
 
+          <Button variant="soft" icon="alert" block onClick={() => setHypoOpen(true)} style={{ marginTop: 12 }}>
+            Estou com hipoglicemia — tratar agora
+          </Button>
           <p className="disclaimer" style={{ marginTop: 12 }}>
             <b>Não é prescrição.</b> A calculadora é educativa e usa apenas os parâmetros informados. Confirme sempre a dose com sua equipe de saúde e as regras do seu plano de insulina.
           </p>
@@ -370,6 +390,7 @@ export function CarbsScreen() {
           </p>
         </Card>
       </div>
+      <HypoSheet open={hypoOpen} onClose={() => setHypoOpen(false)} initialMgdl={isHypo ? glucoseNum : undefined} />
     </>
   );
 }
