@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { formatDayMonth, todayISO } from '../domain/dates';
-import { bmiCategory, calcBMI, clamp, formatDecimal, glucoseStats, idealWeightRange, streakDays } from '../domain/health';
+import { bmiCategory, calcBMI, clamp, formatDecimal, glucoseStats, idealWeightRange, movingAverage, streakDays, weightProjection } from '../domain/health';
 import { daySummaries, glucoseSeries, latestWeight, uniqueDatesWithLogs, weightSeries } from '../domain/selectors';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Card, CardHead, Chip, EmptyState, ScreenHead, Stat } from '../components/ui';
@@ -40,8 +40,12 @@ export function ProgressScreen() {
   const weightChart = useMemo(() => {
     const points = weights.slice(-30);
     const labels = points.map((point) => formatDayMonth(point.date));
-    return { values: points.map((point) => point.kg), labels };
+    const values = points.map((point) => point.kg);
+    return { values, labels, average: movingAverage(values, 7) };
   }, [weights]);
+
+  const goalKg = profile?.goal === 'perder' && ideal[1] > 0 ? ideal[1] : profile?.goal === 'ganhar' && ideal[0] > 0 ? ideal[0] : null;
+  const projection = weightProjection(weights, goalKg);
 
   const weightHistory = useMemo(
     () =>
@@ -141,12 +145,22 @@ export function ProgressScreen() {
             <div style={{ marginTop: 16 }}>
               <LineChart
                 values={weightChart.values}
+                secondValues={weightChart.average}
                 labels={weightChart.labels}
                 height={150}
                 color="var(--violet)"
                 unit=" kg"
-                ariaLabel="Evolução do peso nos últimos 30 dias"
+                ariaLabel="Evolução do peso nos últimos 30 dias, com média móvel de 7 dias"
               />
+              <p className="tiny muted" style={{ marginTop: 8 }}>
+                Linha tracejada: média móvel de 7 dias.
+                {weights.length >= 3 && Math.abs(projection.kgPerWeek) >= 0.05
+                  ? ` Tendência atual: ${projection.kgPerWeek > 0 ? '+' : ''}${formatDecimal(projection.kgPerWeek, 2)} kg/semana.`
+                  : ''}
+                {projection.etaDate && goalKg
+                  ? ` Nesse ritmo, você chega a ${formatDecimal(goalKg)} kg por volta de ${formatDayMonth(projection.etaDate)}.`
+                  : ''}
+              </p>
             </div>
           ) : (
             <EmptyState
