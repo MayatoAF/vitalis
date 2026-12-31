@@ -139,6 +139,14 @@ public/         manifest, ícones, favicon
 - Ao limpar os dados do navegador, o banco local é apagado — mantenha backups.
 - O app solicita armazenamento persistente ao concluir o onboarding.
 
+## Novidades da v1.2
+
+- **Base TACO completa:** 597 alimentos da Tabela Brasileira de Composição de Alimentos (NEPA/UNICAMP, 4ª ed. 2011, reproduzida com citação da fonte) + curados com porções caseiras = 695 alimentos offline, com sódio da tabela. Porções caseiras da POF/IBGE nos casamentos inequívocos e porções usuais por categoria nos demais. Gerador em `scripts/import-taco.mjs`.
+- **Busca com ranking** (relevância + favoritos) e lista paginada; **receitas** com ingredientes e rendimento viram alimento da base; **leitor de código de barras** (câmera ou número, via Open Food Facts, salvo offline depois).
+- **Diabetes:** ICR/ISF por refeição, tratamento de hipoglicemia guiado (regra 15-15 com timer e registro do episódio), lembrete e registro de insulina basal, **relatório para a consulta** (14/30 dias, imprimir/PDF) e **importação do CSV do LibreLink/sensor**.
+- **Peso:** média móvel de 7 dias no gráfico e projeção de tendência/data da meta.
+- **Robustez:** lembrete mensal de backup, testes da base e das novas funções (39), E2E no CI (`docs/ci-e2e.yml`).
+
 ## Novidades da v1.1
 
 - **Bolus mais seguro:** insulina ativa automática, glicemia com idade, tetos de sanidade, confirmação de dose, trava de hipoglicemia e parâmetros que precisam ser confirmados como sendo do plano do usuário.
@@ -150,4 +158,4 @@ public/         manifest, ícones, favicon
 
 ## Licença
 
-Uso pessoal e educativo. As referências nutricionais são aproximadas (base TACO/USDA) e podem variar por marca e preparo.
+Uso pessoal e educativo. Os valores da base TACO são os da tabela oficial (NEPA/UNICAMP, 4ª ed. 2011); porções caseiras e alimentos curados são aproximações e podem variar por marca e preparo.
