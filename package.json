@@ -1,7 +1,7 @@
 {
   "name": "vitalis",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Vitalis — PWA de cuidado diário: calorias, hidratação, carboidratos e glicemia, com visualizações three.js.",
   "homepage": "https://mayatoaf.github.io/vitalis/",
   "repository": {
@@ -20,7 +20,9 @@
     "icons": "python scripts/make_icons.py",
     "verify": "node scripts/verify.mjs",
     "tunnel": "node scripts/tunnel.mjs",
-    "audit:mobile": "node scripts/mobile-audit.mjs"
+    "audit:mobile": "node scripts/mobile-audit.mjs",
+    "test": "vitest run",
+    "lint": "eslint src scripts pwa vite.config.ts eslint.config.js"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -28,11 +30,22 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "5.2.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.1",
     "typescript": "5.9.3",
-    "vite": "7.3.8"
+    "typescript-eslint": "^8.79.0",
+    "vite": "7.3.8",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@11.0.0",
+  "engines": {
+    "node": ">=20.19"
   }
 }
