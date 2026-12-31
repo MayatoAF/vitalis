@@ -2,14 +2,20 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 export type ToastTone = 'default' | 'success' | 'warning' | 'error';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  toast: (message: string, tone?: ToastTone) => void;
+  toast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   items: ToastItem[];
   dismiss: (id: number) => void;
 }
@@ -24,10 +30,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toast = useCallback(
-    (message: string, tone: ToastTone = 'default') => {
+    (message: string, tone: ToastTone = 'default', action?: ToastAction) => {
       const id = Date.now() + Math.random();
-      setItems((prev) => [...prev.slice(-2), { id, message, tone }]);
-      window.setTimeout(() => dismiss(id), tone === 'error' ? 6000 : 3800);
+      setItems((prev) => [...prev.slice(-2), { id, message, tone, action }]);
+      window.setTimeout(() => dismiss(id), action ? 8000 : tone === 'error' ? 6000 : 3800);
     },
     [dismiss],
   );
@@ -42,6 +48,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={item.id} className={`toast toast--${item.tone}`} role="status">
             <span className="toast__dot" aria-hidden="true" />
             <span className="toast__text">{item.message}</span>
+            {item.action ? (
+              <button
+                type="button"
+                className="toast__action"
+                onClick={() => {
+                  item.action?.onClick();
+                  dismiss(item.id);
+                }}
+              >
+                {item.action.label}
+              </button>
+            ) : null}
             <button type="button" className="toast__close" onClick={() => dismiss(item.id)} aria-label="Fechar aviso">
               ×
             </button>
