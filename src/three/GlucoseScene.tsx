@@ -64,12 +64,12 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
 
   const points = values.map((value, index) => {
     const x = count === 1 ? 0 : -HALF_WIDTH + (index / (count - 1)) * HALF_WIDTH * 2;
-    const z = Math.sin(index * 0.72) * 0.16;
+    const z = Math.sin(index * 0.72) * 0.08;
     return new THREE.Vector3(x, mapY(value), z);
   });
 
-  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.25);
-  const geometry = new THREE.TubeGeometry(curve, Math.max(48, count * 10), 0.055, 10, false);
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+  const geometry = new THREE.TubeGeometry(curve, Math.max(64, count * 12), 0.011, 10, false);
 
   const positions = geometry.attributes.position;
   const colors = new Float32Array(positions.count * 3);
@@ -85,19 +85,11 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const tube = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.28,
-      metalness: 0.2,
-      emissive: new THREE.Color(0x0a2928),
-      emissiveIntensity: 0.75,
-    }),
-  );
+  // linha fina e plana (sem brilho de tubo) — leitura limpa do gráfico
+  const tube = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   group.add(tube);
 
-  const dotGeometry = new THREE.SphereGeometry(0.07, 16, 16);
+  const dotGeometry = new THREE.SphereGeometry(0.026, 16, 16);
   const dots: THREE.Mesh[] = [];
   for (let i = 0; i < points.length; i += 1) {
     const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(colorFor(values[i], params.low, params.high)) });
@@ -106,6 +98,25 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
     dot.renderOrder = 2;
     dots.push(dot);
     group.add(dot);
+  }
+
+  // leitura mais recente em destaque, com halo discreto
+  const lastDot = dots[dots.length - 1];
+  if (lastDot) {
+    lastDot.scale.setScalar(1.7);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: createGlowTexture('#8bffe4', 128),
+        color: new THREE.Color(colorFor(values[values.length - 1], params.low, params.high)),
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    halo.scale.setScalar(0.26);
+    halo.position.copy(points[points.length - 1]);
+    group.add(halo);
   }
 
   // faixa-alvo com bordas suaves
@@ -117,7 +128,7 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
     fragmentShader: BAND_FRAGMENT,
     uniforms: {
       uColor: { value: new THREE.Color('#2fe0b0') },
-      uOpacity: { value: 0.18 },
+      uOpacity: { value: 0.12 },
     },
     transparent: true,
     depthWrite: false,
@@ -127,14 +138,14 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
   band.position.set(0, (bandTop + bandBottom) / 2, -0.35);
   group.add(band);
 
-  const borderMaterial = new THREE.LineBasicMaterial({ color: 0x2fe0b0, transparent: true, opacity: 0.3 });
+  const borderMaterial = new THREE.LineBasicMaterial({ color: 0x2fe0b0, transparent: true, opacity: 0.16 });
   for (const y of [bandTop, bandBottom]) {
     const borderPoints = [new THREE.Vector3(-HALF_WIDTH - 0.1, y, -0.35), new THREE.Vector3(HALF_WIDTH + 0.1, y, -0.35)];
     group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(borderPoints), borderMaterial));
   }
 
   // grade horizontal
-  const gridMaterial = new THREE.LineBasicMaterial({ color: 0x8b98b6, transparent: true, opacity: 0.13 });
+  const gridMaterial = new THREE.LineBasicMaterial({ color: 0x8b98b6, transparent: true, opacity: 0.06 });
   for (const mgdl of [70, 120, 180, 250]) {
     const y = mapY(mgdl);
     const gridPoints = [new THREE.Vector3(-HALF_WIDTH - 0.1, y, -0.4), new THREE.Vector3(HALF_WIDTH + 0.1, y, -0.4)];
@@ -143,7 +154,7 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
 
   // pulso de luz que percorre a curva
   const pulse = new THREE.Mesh(
-    new THREE.SphereGeometry(0.078, 16, 16),
+    new THREE.SphereGeometry(0.032, 16, 16),
     new THREE.MeshBasicMaterial({ color: 0xf2fffb, transparent: true, opacity: 0.95, depthWrite: false }),
   );
   pulse.renderOrder = 3;
@@ -153,12 +164,12 @@ function buildCurve(params: GlucoseSceneParams): BuiltCurve {
       map: glowTexture,
       color: 0x9dffe9,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.5,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
   );
-  pulseGlow.scale.setScalar(0.68);
+  pulseGlow.scale.setScalar(0.3);
   group.add(pulse, pulseGlow);
 
   return { group, curve, dots, pulse, pulseGlow, glowTexture, bandMaterial };
@@ -219,16 +230,17 @@ export function GlucoseScene({ values, low, high }: GlucoseSceneParams) {
 
       const pulseScale = 1 + Math.sin(elapsed * 4.4) * 0.24;
       built.pulse.scale.setScalar(pulseScale);
-      built.pulseGlow.scale.setScalar(0.66 * pulseScale);
-      built.bandMaterial.uniforms.uOpacity.value = 0.16 + Math.sin(elapsed * 1.6) * 0.03;
+      built.pulseGlow.scale.setScalar(0.3 * pulseScale);
+      built.bandMaterial.uniforms.uOpacity.value = 0.11 + Math.sin(elapsed * 1.6) * 0.02;
 
       for (let index = 0; index < built.dots.length; index += 1) {
-        const scale = 1 + Math.sin(elapsed * 2.3 + index * 0.75) * 0.12;
+        const base = index === built.dots.length - 1 ? 1.7 : 1;
+        const scale = base * (1 + Math.sin(elapsed * 2.3 + index * 0.75) * 0.08);
         built.dots[index].scale.setScalar(scale);
       }
 
-      built.group.rotation.y = Math.sin(elapsed * 0.5) * 0.34 + ctx.pointer.x * 0.3;
-      built.group.rotation.x = -0.1 + Math.sin(elapsed * 0.36) * 0.07 + ctx.pointer.y * 0.12;
+      built.group.rotation.y = Math.sin(elapsed * 0.5) * 0.16 + ctx.pointer.x * 0.18;
+      built.group.rotation.x = -0.04 + Math.sin(elapsed * 0.36) * 0.04 + ctx.pointer.y * 0.08;
       built.group.position.y = Math.sin(elapsed * 0.85) * 0.025;
       void dt;
     };
