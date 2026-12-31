@@ -5,7 +5,7 @@ export type MealType = 'cafe' | 'almoco' | 'jantar' | 'lanche' | 'ceia';
 export type GlucoseContext = 'jejum' | 'pre' | 'pos' | 'dormir' | 'aleatorio';
 export type DiabetesType = 'tipo1' | 'tipo2' | 'prediabetes' | 'gestacional' | 'nenhum';
 export type ThemePref = 'dark' | 'light' | 'auto';
-export type LogKind = 'meal' | 'water' | 'glucose' | 'weight' | 'insulin' | 'exercise';
+export type LogKind = 'meal' | 'water' | 'glucose' | 'weight' | 'insulin' | 'exercise' | 'hypo';
 
 export interface Profile {
   id: 'me';
@@ -41,6 +41,14 @@ export interface Profile {
   /** Incremento da dose: 0.5 (caneta) ou 0.05/0.1 (bomba) */
   doseStep?: number;
   reminders?: { water: boolean; glucose: boolean; weight: boolean };
+  /** ICR específico por refeição (0/ausente = usa o geral) */
+  icrByMeal?: Partial<Record<MealType, number>>;
+  /** ISF específico por refeição (0/ausente = usa o geral) */
+  isfByMeal?: Partial<Record<MealType, number>>;
+  /** Lembrete da insulina basal */
+  basalReminder?: { enabled: boolean; time: string; units: number };
+  /** Último backup exportado (ISO) — para o lembrete mensal */
+  lastBackupAt?: string;
   disable3d?: boolean;
   onboarded: boolean;
   createdAt: string;
@@ -72,6 +80,10 @@ export interface Food {
   portions: Portion[];
   custom?: boolean;
   favorite?: boolean;
+  /** Código de barras (Open Food Facts) quando veio de leitura de pacote */
+  barcode?: string;
+  /** Receita: ingredientes e rendimento que geraram este alimento */
+  recipe?: { items: MealItem[]; servings: number; totalGrams: number };
 }
 
 export interface MealItem {
@@ -132,7 +144,17 @@ export interface ExerciseLog extends LogBase {
   kcal: number;
 }
 
-export type LogEntry = MealLog | WaterLog | GlucoseLog | WeightLog | InsulinLog | ExerciseLog;
+export interface HypoLog extends LogBase {
+  kind: 'hypo';
+  /** Glicemia no início do episódio */
+  mgdl: number;
+  /** Carboidrato rápido usado no tratamento (g) */
+  treatmentGrams: number;
+  /** Glicemia após o tratamento, quando remedida */
+  resolvedMgdl?: number;
+}
+
+export type LogEntry = MealLog | WaterLog | GlucoseLog | WeightLog | InsulinLog | ExerciseLog | HypoLog;
 
 export interface SavedMeal {
   id: string;
