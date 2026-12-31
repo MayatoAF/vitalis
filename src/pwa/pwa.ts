@@ -18,7 +18,6 @@ const isBrowser = typeof window !== 'undefined';
 const listeners = new Set<() => void>();
 
 let deferredPrompt: InstallPromptEvent | null = null;
-let registration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let reloading = false;
 let initialized = false;
@@ -57,8 +56,6 @@ async function register(): Promise<void> {
       scope: './',
       updateViaCache: 'none',
     });
-    registration = reg;
-
     if (reg.waiting && navigator.serviceWorker.controller) markUpdateReady(reg.waiting);
 
     reg.addEventListener('updatefound', () => {
