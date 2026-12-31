@@ -3,7 +3,7 @@ import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
 import { ACTIVITY_LABELS, DEFAULT_PROFILE, type ActivityLevel, type DiabetesType, type GoalKind, type Profile, type Sex } from '../db/types';
 import { calcGoals, calcMetabolic, formatDecimal, idealWeightRange } from '../domain/health';
-import { OrbScene } from '../three/OrbScene';
+import { OrbScene } from '../three/LazyScenes';
 import { Icon } from '../components/Icon';
 import { Button, Field, Logo } from '../components/ui';
 
