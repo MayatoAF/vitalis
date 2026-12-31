@@ -17,6 +17,9 @@ interface LineChartProps {
   goal?: number;
   unit?: string;
   formatValue?: (value: number) => string;
+  /** Segunda série (ex.: média móvel), desenhada tracejada */
+  secondValues?: number[];
+  secondColor?: string;
   ariaLabel: string;
 }
 
@@ -37,6 +40,8 @@ export function LineChart({
   goal,
   unit = '',
   formatValue,
+  secondValues,
+  secondColor = 'var(--cyan)',
   ariaLabel,
 }: LineChartProps) {
   const gradientId = useId().replace(/:/g, '');
@@ -61,6 +66,9 @@ export function LineChart({
   const yAt = (value: number) => PAD_T + innerH - ((value - lo) / (hi - lo)) * innerH;
 
   const linePath = data.map((value, index) => `${index === 0 ? 'M' : 'L'}${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(' ');
+  const secondPath = secondValues?.length
+    ? secondValues.map((value, index) => `${index === 0 ? 'M' : 'L'}${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(' ')
+    : null;
   const areaPath = `${linePath} L${xAt(data.length - 1).toFixed(1)},${PAD_T + innerH} L${xAt(0).toFixed(1)},${PAD_T + innerH} Z`;
 
   const gridValues = [lo, lo + (hi - lo) / 2, hi];
@@ -117,6 +125,9 @@ export function LineChart({
 
         <path d={areaPath} fill={`url(#grad-${gradientId})`} />
         <path className="chart-line" d={linePath} stroke={color} />
+        {secondPath ? (
+          <path d={secondPath} fill="none" stroke={secondColor} strokeWidth="2" strokeDasharray="5 4" strokeLinecap="round" />
+        ) : null}
 
         {data.length <= 24
           ? data.map((value, index) => (
