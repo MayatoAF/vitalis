@@ -178,7 +178,7 @@ export function OrbScene({ calories, water, glucose }: OrbParams) {
     );
     group.add(particles);
 
-    let current = { calories: 0, water: 0, glucose: 0 };
+    const current = { calories: 0, water: 0, glucose: 0 };
     let target = { calories: 0, water: 0, glucose: 0 };
     let smoothX = 0;
     let smoothY = 0;
