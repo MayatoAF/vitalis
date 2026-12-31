@@ -1,4 +1,4 @@
-import type { GlucoseLog, LogEntry, MealType, MealLog, Totals, WeightLog } from '../db/types';
+import type { Food, GlucoseLog, LogEntry, MealType, MealLog, Totals, WeightLog } from '../db/types';
 import { addTotals, emptyTotals } from './health';
 import { addDays, lastNDays, parseISODate, toISODate } from './dates';
 
@@ -65,6 +65,7 @@ export interface DaySummary {
   water: number;
   glucoseAvg: number;
   glucoseCount: number;
+  exerciseKcal: number;
 }
 
 export const daySummaries = (logs: LogEntry[], days = 7, endDate = toISODate(new Date())): DaySummary[] => {
@@ -82,6 +83,7 @@ export const daySummaries = (logs: LogEntry[], days = 7, endDate = toISODate(new
       water: waterTotal(logs, date),
       glucoseAvg: glucoses.length ? glucoses.reduce((acc, g) => acc + g.mgdl, 0) / glucoses.length : 0,
       glucoseCount: glucoses.length,
+      exerciseKcal: exerciseTotal(logs, date).kcal,
     };
   });
 };
@@ -102,4 +104,51 @@ export const uniqueDatesWithLogs = (logs: LogEntry[]): string[] => [...new Set(l
 
 export function formatWeekday(date: string): string {
   return new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(parseISODate(date)).replace('.', '');
+}
+
+export const exerciseTotal = (logs: LogEntry[], date: string): { minutes: number; kcal: number } =>
+  logs
+    .filter((log) => log.kind === 'exercise' && log.date === date)
+    .reduce(
+      (acc, log) => (log.kind === 'exercise' ? { minutes: acc.minutes + log.minutes, kcal: acc.kcal + log.kcal } : acc),
+      { minutes: 0, kcal: 0 },
+    );
+
+/** Alimentos usados recentemente (mais novo primeiro), casando por foodId ou nome. */
+export function recentFoods(logs: LogEntry[], foods: Food[], limit = 12): Food[] {
+  const byId = new Map(foods.map((food) => [food.id, food]));
+  const byName = new Map(foods.map((food) => [food.name, food]));
+  const seen = new Set<string>();
+  const result: Food[] = [];
+  const meals = logs.filter((log): log is MealLog => log.kind === 'meal').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const meal of meals) {
+    for (const item of meal.items) {
+      const food = (item.foodId ? byId.get(item.foodId) : undefined) ?? byName.get(item.name);
+      if (!food || seen.has(food.id)) continue;
+      seen.add(food.id);
+      result.push(food);
+      if (result.length >= limit) return result;
+    }
+  }
+  return result;
+}
+
+/** Alimentos mais frequentes nos últimos 60 dias. */
+export function frequentFoods(logs: LogEntry[], foods: Food[], limit = 12): Food[] {
+  const since = addDays(toISODate(new Date()), -59);
+  const byId = new Map(foods.map((food) => [food.id, food]));
+  const byName = new Map(foods.map((food) => [food.name, food]));
+  const counts = new Map<string, number>();
+  for (const log of logs) {
+    if (log.kind !== 'meal' || log.date < since) continue;
+    for (const item of log.items) {
+      const food = (item.foodId ? byId.get(item.foodId) : undefined) ?? byName.get(item.name);
+      if (food) counts.set(food.id, (counts.get(food.id) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => byId.get(id))
+    .filter((food): food is Food => Boolean(food));
 }
