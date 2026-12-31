@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
 import { usePwa } from '../pwa/pwa';
-import { ACTIVITY_LABELS, DEFAULT_PROFILE, type ActivityLevel, type DiabetesType, type GoalKind, type Profile, type Sex } from '../db/types';
+import { ACTIVITY_LABELS, DEFAULT_PROFILE, MEAL_TYPES, type ActivityLevel, type DiabetesType, type GoalKind, type Profile, type Sex } from '../db/types';
 import { calcGoals, calcMetabolic, formatDecimal, idealWeightRange } from '../domain/health';
 import { downloadBackup, downloadCsv, parseBackupText } from '../domain/backup';
 import { Icon } from '../components/Icon';
@@ -10,6 +10,8 @@ import { Button, Card, CardHead, Field, NumberInput, ScreenHead, Segmented } fro
 import { navigate } from '../state/useHashRoute';
 import { db } from '../db/db';
 import { requestReminderPermission } from '../domain/reminders';
+import { parseLibreCsv } from '../domain/libre';
+import { ReportSheet } from '../components/LazySheets';
 
 export function SettingsScreen() {
   const { profile, goals, logs, foods, storageMode, actions } = useApp();
@@ -19,6 +21,8 @@ export function SettingsScreen() {
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const libreRef = useRef<HTMLInputElement | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const set = <K extends keyof Profile>(key: K, value: Profile[K]) => setDraft((prev) => ({ ...prev, [key]: value }));
 
@@ -74,6 +78,8 @@ export function SettingsScreen() {
     try {
       const backup = await db.exportAll();
       downloadBackup(backup);
+      await actions.saveProfile({ lastBackupAt: new Date().toISOString() });
+      set('lastBackupAt', new Date().toISOString());
       toast('Backup JSON exportado', 'success');
     } catch {
       toast('Falha ao exportar', 'error');
@@ -94,6 +100,26 @@ export function SettingsScreen() {
       );
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Falha ao importar', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const importLibre = async (file: File) => {
+    setBusy('libre');
+    try {
+      const entries = parseLibreCsv(await file.text());
+      if (!entries.length) {
+        toast('Não encontrei leituras de glicemia nesse arquivo', 'warning');
+        return;
+      }
+      const result = await actions.importGlucose(entries);
+      toast(
+        `Sensor importado: ${result.added} leituras novas${result.skipped ? ` · ${result.skipped} já existiam` : ''}`,
+        'success',
+      );
+    } catch {
+      toast('Falha ao importar o arquivo do sensor', 'error');
     } finally {
       setBusy(null);
     }
@@ -335,6 +361,38 @@ export function SettingsScreen() {
             </select>
           </Field>
         </div>
+        <p className="field__hint" style={{ marginTop: 14 }}>
+          ICR/ISF por refeição (opcional — deixe 0 para usar o geral). Alterar pede nova confirmação dos parâmetros.
+        </p>
+        <div className="grid-3" style={{ gap: 14, marginTop: 8 }}>
+          {MEAL_TYPES.map((meal) => (
+            <div key={meal.id} className="stack" style={{ gap: 8 }}>
+              <span className="small strong">{meal.label}</span>
+              <Field label="ICR (g/U)" htmlFor={`set-icr-${meal.id}`}>
+                <NumberInput
+                  id={`set-icr-${meal.id}`}
+                  decimal
+                  value={draft.icrByMeal?.[meal.id] ?? 0}
+                  onChange={(value) => {
+                    set('icrByMeal', { ...draft.icrByMeal, [meal.id]: value });
+                    set('bolusParamsConfirmed', false);
+                  }}
+                />
+              </Field>
+              <Field label="ISF (mg/dL/U)" htmlFor={`set-isf-${meal.id}`}>
+                <NumberInput
+                  id={`set-isf-${meal.id}`}
+                  decimal
+                  value={draft.isfByMeal?.[meal.id] ?? 0}
+                  onChange={(value) => {
+                    set('isfByMeal', { ...draft.isfByMeal, [meal.id]: value });
+                    set('bolusParamsConfirmed', false);
+                  }}
+                />
+              </Field>
+            </div>
+          ))}
+        </div>
         <label className="row" style={{ fontSize: '.84rem', color: 'var(--text-soft)', marginTop: 14 }}>
           <input
             type="checkbox"
@@ -385,6 +443,64 @@ export function SettingsScreen() {
               />
             </div>
           ))}
+          <div className="setting-row">
+            <div className="setting-row__icon">
+              <Icon name="syringe" />
+            </div>
+            <div className="setting-row__body">
+              <div className="setting-row__title">Insulina basal</div>
+              <div className="setting-row__sub">Avisa no horário se ainda não registrou a basal do dia</div>
+              {draft.basalReminder?.enabled ? (
+                <div className="field-row" style={{ marginTop: 8 }}>
+                  <Field label="Horário" htmlFor="set-basal-time">
+                    <input
+                      id="set-basal-time"
+                      className="input"
+                      type="time"
+                      value={draft.basalReminder.time}
+                      onChange={(event) => {
+                        const basalReminder = { ...draft.basalReminder!, time: event.target.value };
+                        set('basalReminder', basalReminder);
+                        void actions.saveProfile({ basalReminder });
+                      }}
+                    />
+                  </Field>
+                  <Field label="Dose usual (U)" htmlFor="set-basal-units">
+                    <NumberInput
+                      id="set-basal-units"
+                      decimal
+                      value={draft.basalReminder.units}
+                      onChange={(value) => {
+                        const basalReminder = { ...draft.basalReminder!, units: value };
+                        set('basalReminder', basalReminder);
+                        void actions.saveProfile({ basalReminder });
+                      }}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Lembrete de insulina basal"
+              checked={Boolean(draft.basalReminder?.enabled)}
+              style={{ width: 20, height: 20, accentColor: 'var(--mint)' }}
+              onChange={(event) => {
+                const basalReminder = {
+                  enabled: event.target.checked,
+                  time: draft.basalReminder?.time ?? '22:00',
+                  units: draft.basalReminder?.units ?? 0,
+                };
+                set('basalReminder', basalReminder);
+                if (event.target.checked) {
+                  void requestReminderPermission().then((granted) => {
+                    if (!granted) toast('Permita notificações no navegador para receber lembretes', 'warning');
+                  });
+                }
+                void actions.saveProfile({ basalReminder });
+              }}
+            />
+          </div>
           <div className="setting-row">
             <div className="setting-row__icon">
               <Icon name="sparkles" />
@@ -452,6 +568,23 @@ export function SettingsScreen() {
               event.target.value = '';
             }}
           />
+          <Button variant="soft" icon="fileText" onClick={() => setReportOpen(true)}>
+            Relatório para a consulta
+          </Button>
+          <Button variant="soft" icon="upload" onClick={() => libreRef.current?.click()} disabled={busy === 'libre'}>
+            {busy === 'libre' ? 'Importando…' : 'Importar CSV do sensor (Libre)'}
+          </Button>
+          <input
+            ref={libreRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void importLibre(file);
+              event.target.value = '';
+            }}
+          />
           <Button
             variant="soft"
             icon="sparkles"
@@ -476,6 +609,11 @@ export function SettingsScreen() {
             Apagar tudo
           </Button>
         </div>
+        <p className="field__hint" style={{ marginTop: 12 }}>
+          {draft.lastBackupAt
+            ? `Último backup exportado em ${new Date(draft.lastBackupAt).toLocaleDateString('pt-BR')}. O app avisa quando passar de um mês.`
+            : 'Nenhum backup exportado ainda. Seus dados só existem neste aparelho — exporte um backup.'}
+        </p>
         <p className="disclaimer" style={{ marginTop: 14 }}>
           <b>Privacidade:</b> nenhum dado sai do seu aparelho. O Vitalis não tem servidor, conta ou rastreamento. Faça backups regulares — limpar os dados do navegador apaga o banco local.
         </p>
@@ -525,7 +663,7 @@ export function SettingsScreen() {
           <div className="stack" style={{ gap: 10 }}>
             <div className="between">
               <span className="small muted">Versão</span>
-              <span className="small strong">1.1.0</span>
+              <span className="small strong">1.2.0</span>
             </div>
             <div className="between">
               <span className="small muted">Tecnologia</span>
@@ -551,6 +689,7 @@ export function SettingsScreen() {
           {saving ? 'Salvando…' : 'Salvar alterações'}
         </Button>
       </div>
+      <ReportSheet open={reportOpen} onClose={() => setReportOpen(false)} />
     </>
   );
 }
