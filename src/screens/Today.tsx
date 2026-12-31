@@ -5,14 +5,15 @@ import { usePwa } from '../pwa/pwa';
 import { MEAL_TYPES, type MealType } from '../db/types';
 import { formatDateLong, timeLabel } from '../domain/dates';
 import { formatDecimal, formatKcal, formatMl, glucoseStatus, progressPct } from '../domain/health';
-import { glucoseSeries, lastGlucose, logsOfDate, mealsByType, mealsOfDate, mealsTotals, waterTotal } from '../domain/selectors';
-import { OrbScene } from '../three/OrbScene';
+import { exerciseTotal, glucoseSeries, lastGlucose, logsOfDate, mealsByType, mealsOfDate, mealsTotals, waterTotal } from '../domain/selectors';
+import { OrbScene } from '../three/LazyScenes';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Card, CardHead, Chip, EmptyState, ProgressRing } from '../components/ui';
-import { AddGlucoseSheet, AddMealSheet, AddWeightSheet } from '../components/AddSheets';
+import { AddExerciseSheet, AddGlucoseSheet, AddMealSheet, AddWeightSheet, EditLogSheet } from '../components/LazySheets';
+import { useDeleteLog } from '../components/useDeleteLog';
+import type { LogEntry } from '../db/types';
 import { LineChart } from '../components/charts';
 import type { Route } from '../state/useHashRoute';
-import { navigate } from '../state/useHashRoute';
 
 const ICON_BY_KIND: Record<string, IconName> = {
   meal: 'utensils',
@@ -20,6 +21,7 @@ const ICON_BY_KIND: Record<string, IconName> = {
   glucose: 'activity',
   weight: 'scale',
   insulin: 'syringe',
+  exercise: 'dumbbell',
 };
 
 const TONE_BY_KIND: Record<string, string> = {
@@ -28,6 +30,7 @@ const TONE_BY_KIND: Record<string, string> = {
   glucose: 'mint',
   weight: 'violet',
   insulin: 'rose',
+  exercise: 'mint',
 };
 
 function mealTypeLabel(type: MealType): string {
@@ -73,7 +76,9 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
   const { profile, logs, goals, today, actions } = useApp();
   const { toast } = useToast();
   const { canInstall } = usePwa();
-  const [sheet, setSheet] = useState<'meal' | 'glucose' | 'weight' | null>(null);
+  const deleteLog = useDeleteLog();
+  const [sheet, setSheet] = useState<'meal' | 'glucose' | 'weight' | 'exercise' | null>(null);
+  const [editing, setEditing] = useState<LogEntry | null>(null);
   const [mealType, setMealType] = useState<MealType>('almoco');
   const [dismissedInstall, setDismissedInstall] = useState(() => localStorage.getItem('vitalis.install.dismissed') === '1');
 
@@ -90,10 +95,10 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
     return weekGlucose.filter((reading) => reading.mgdl >= low && reading.mgdl <= high).length / weekGlucose.length;
   }, [weekGlucose, profile]);
 
-  const remaining = goals.kcal - totals.kcal;
+  const exercise = useMemo(() => exerciseTotal(logs, today), [logs, today]);
+  const remaining = goals.kcal - totals.kcal + exercise.kcal;
   const remainingWater = Math.max(0, goals.waterMl - water);
   const status = last ? glucoseStatus(last.mgdl, profile?.glucoseLow, profile?.glucoseHigh) : null;
-  const firstName = profile?.name?.trim().split(' ')[0];
 
   const openMeal = (type: MealType) => {
     setMealType(type);
@@ -148,12 +153,12 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
             )}
           </h1>
           <p className="hero__sub">
-            {Math.round(totals.kcal)} kcal de {goals.kcal} kcal · {formatMl(water)} de {formatMl(goals.waterMl)} de água
+            {Math.round(totals.kcal)} kcal de {goals.kcal} kcal{exercise.kcal ? ` · −${exercise.kcal} kcal de exercício` : ''} · {formatMl(water)} de {formatMl(goals.waterMl)} de água
             {last ? ` · última glicemia ${last.mgdl} mg/dL` : ''}
           </p>
           <div className="hero__stats">
             <span className="hero-chip hero-chip--mint">
-              <Icon name="activity" /> Na meta <b>{Math.round(inRangeShare * 100)}%</b>
+              <Icon name="activity" /> Leituras na meta <b>{weekGlucose.length >= 3 ? `${Math.round(inRangeShare * 100)}%` : '—'}</b>
             </span>
             <span className="hero-chip hero-chip--cyan">
               <Icon name="droplet" /> Água <b>{progressPct(water, goals.waterMl)}%</b>
@@ -287,6 +292,15 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
           <span className="quick-action__text">
             <b>Peso</b>
             <span>Acompanhar tendência</span>
+          </span>
+        </button>
+        <button type="button" className="quick-action quick-action--mint" onClick={() => setSheet('exercise')}>
+          <span className="quick-action__icon">
+            <Icon name="dumbbell" />
+          </span>
+          <span className="quick-action__text">
+            <b>Exercício</b>
+            <span>{exercise.minutes ? `${exercise.minutes} min · −${exercise.kcal} kcal` : 'Gasto do dia'}</span>
           </span>
         </button>
       </div>
@@ -447,6 +461,11 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
                 desc = 'Aplicação';
                 value = `${log.units}`;
                 unit = 'U';
+              } else if (log.kind === 'exercise') {
+                title = log.activity;
+                desc = `${log.minutes} min de exercício`;
+                value = `−${log.kcal}`;
+                unit = 'kcal';
               }
 
               return (
@@ -466,13 +485,13 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
                       {value}
                       <small>{unit}</small>
                     </div>
+                    <button type="button" className="log-item__del" onClick={() => setEditing(log)} aria-label="Editar registro">
+                      <Icon name="edit" />
+                    </button>
                     <button
                       type="button"
                       className="log-item__del"
-                      onClick={() => {
-                        void actions.deleteLog(log.id);
-                        toast('Registro removido');
-                      }}
+                      onClick={() => void deleteLog(log)}
                       aria-label="Remover registro"
                     >
                       <Icon name="trash" />
@@ -495,24 +514,32 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
         open={sheet === 'meal'}
         onClose={() => setSheet(null)}
         initialType={mealType}
-        onAdd={async (type, items, note) => {
-          await actions.addMeal(type, items, note);
+        onAdd={async (type, items, note, when) => {
+          await actions.addMeal(type, items, note, when);
         }}
       />
       <AddGlucoseSheet
         open={sheet === 'glucose'}
         onClose={() => setSheet(null)}
-        onAdd={async (value, context, note) => {
-          await actions.addGlucose(value, context, note);
+        onAdd={async (value, context, note, when) => {
+          await actions.addGlucose(value, context, note, when);
         }}
       />
       <AddWeightSheet
         open={sheet === 'weight'}
         onClose={() => setSheet(null)}
-        onAdd={async (kg) => {
-          await actions.addWeight(kg);
+        onAdd={async (kg, when) => {
+          await actions.addWeight(kg, undefined, when);
         }}
       />
+      <AddExerciseSheet
+        open={sheet === 'exercise'}
+        onClose={() => setSheet(null)}
+        onAdd={async (activity, minutes, kcal, when) => {
+          await actions.addExercise(activity, minutes, kcal, when);
+        }}
+      />
+      <EditLogSheet log={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
