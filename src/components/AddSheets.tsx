@@ -8,7 +8,7 @@ import { EXERCISE_ACTIVITIES, calcBMI, bmiCategory, clamp, exerciseKcal, formatD
 import { addDays, makeId, timeInputValue, todayISO, whenFromInputs } from '../domain/dates';
 import { matchesQuery } from '../domain/text';
 import { frequentFoods, recentFoods } from '../domain/selectors';
-import { Button, Field, Segmented, Sheet } from './ui';
+import { Button, Field, NumberInput, Segmented, Sheet } from './ui';
 import { Icon, type IconName } from './Icon';
 
 /* ------------------------------- refeição ------------------------------- */
@@ -378,14 +378,7 @@ export function AddMealSheet({
           </Field>
           <div className="field-row">
             <Field label="Porção (g)" htmlFor="custom-grams">
-              <input
-                id="custom-grams"
-                className="input"
-                type="number"
-                inputMode="numeric"
-                value={custom.grams}
-                onChange={(event) => setCustom({ ...custom, grams: Number(event.target.value) })}
-              />
+<NumberInput id="custom-grams" value={custom.grams} onChange={(value) => setCustom({ ...custom, grams: value })} />
             </Field>
             <Field label="Calorias (kcal)" htmlFor="custom-kcal">
               <input
@@ -969,16 +962,14 @@ export function EditLogSheet({ log, onClose }: { log: LogEntry | null; onClose: 
 
       {draft.kind === 'water' ? (
         <Field label="Volume (ml)" htmlFor="edit-water">
-          <input id="edit-water" className="input" type="number" inputMode="numeric" value={draft.ml}
-            onChange={(event) => set({ ml: Number(event.target.value) } as Partial<LogEntry>)} />
+          <NumberInput id="edit-water" value={draft.ml} onChange={(value) => set({ ml: value } as Partial<LogEntry>)} />
         </Field>
       ) : null}
 
       {draft.kind === 'glucose' ? (
         <>
           <Field label="Glicemia (mg/dL)" htmlFor="edit-glucose">
-            <input id="edit-glucose" className="input" type="number" inputMode="numeric" value={draft.mgdl}
-              onChange={(event) => set({ mgdl: Number(event.target.value) } as Partial<LogEntry>)} />
+            <NumberInput id="edit-glucose" value={draft.mgdl} onChange={(value) => set({ mgdl: value } as Partial<LogEntry>)} />
           </Field>
           <Field label="Momento da leitura">
             <div className="cat-row">
@@ -995,16 +986,14 @@ export function EditLogSheet({ log, onClose }: { log: LogEntry | null; onClose: 
 
       {draft.kind === 'weight' ? (
         <Field label="Peso (kg)" htmlFor="edit-weight">
-          <input id="edit-weight" className="input" type="number" inputMode="decimal" step="0.1" value={draft.kg}
-            onChange={(event) => set({ kg: Number(event.target.value) } as Partial<LogEntry>)} />
+          <NumberInput id="edit-weight" decimal value={draft.kg} onChange={(value) => set({ kg: value } as Partial<LogEntry>)} />
         </Field>
       ) : null}
 
       {draft.kind === 'insulin' ? (
         <div className="field-row">
           <Field label="Dose (U)" htmlFor="edit-insulin">
-            <input id="edit-insulin" className="input" type="number" inputMode="decimal" step="0.5" value={draft.units}
-              onChange={(event) => set({ units: Number(event.target.value) } as Partial<LogEntry>)} />
+            <NumberInput id="edit-insulin" decimal value={draft.units} onChange={(value) => set({ units: value } as Partial<LogEntry>)} />
           </Field>
           <Field label="Tipo" htmlFor="edit-insulin-type">
             <select id="edit-insulin-type" className="select" value={draft.insulinType}
@@ -1024,12 +1013,10 @@ export function EditLogSheet({ log, onClose }: { log: LogEntry | null; onClose: 
           </Field>
           <div className="field-row">
             <Field label="Duração (min)" htmlFor="edit-exercise-min">
-              <input id="edit-exercise-min" className="input" type="number" inputMode="numeric" value={draft.minutes}
-                onChange={(event) => set({ minutes: Number(event.target.value) } as Partial<LogEntry>)} />
+              <NumberInput id="edit-exercise-min" value={draft.minutes} onChange={(value) => set({ minutes: value } as Partial<LogEntry>)} />
             </Field>
             <Field label="Gasto (kcal)" htmlFor="edit-exercise-kcal">
-              <input id="edit-exercise-kcal" className="input" type="number" inputMode="numeric" value={draft.kcal}
-                onChange={(event) => set({ kcal: Number(event.target.value) } as Partial<LogEntry>)} />
+              <NumberInput id="edit-exercise-kcal" value={draft.kcal} onChange={(value) => set({ kcal: value } as Partial<LogEntry>)} />
             </Field>
           </div>
         </>
