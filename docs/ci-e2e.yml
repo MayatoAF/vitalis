@@ -1,0 +1,15 @@
+# Trecho para colar no .github/workflows/deploy-pages.yml, depois do passo
+# de testes e antes do build/deploy. Roda o E2E (scripts/verify.mjs) no
+# Chrome do runner contra o build servido localmente.
+#
+# A integração do Muse não grava arquivos de workflow (403 do GitHub App),
+# por isso este trecho é manual — cole uma vez e o CI passa a rodar o E2E
+# a cada push.
+
+      - name: Build para o E2E
+        run: pnpm build
+
+      - name: E2E (Chrome headless)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: pnpm test:e2e
