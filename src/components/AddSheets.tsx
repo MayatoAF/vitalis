@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
 import { FOOD_CATEGORIES } from '../db/foods';
@@ -6,7 +6,9 @@ import { MEAL_TYPES, type Food, type GlucoseContext, type LogEntry, type LogWhen
 import { GLUCOSE_CONTEXTS } from '../db/types';
 import { EXERCISE_ACTIVITIES, calcBMI, bmiCategory, clamp, exerciseKcal, formatDecimal, glucoseStatus, idealWeightRange } from '../domain/health';
 import { addDays, makeId, timeInputValue, todayISO, whenFromInputs } from '../domain/dates';
-import { matchesQuery } from '../domain/text';
+import { matchesQuery, searchRank } from '../domain/text';
+import { fetchFoodByBarcode } from '../domain/openfoodfacts';
+import { recipeNutrition, recipeToFood } from '../domain/recipes';
 import { frequentFoods, recentFoods } from '../domain/selectors';
 import { Button, Field, NumberInput, Segmented, Sheet } from './ui';
 import { Icon, type IconName } from './Icon';
@@ -53,6 +55,242 @@ function WhenFields({ date, time, setDate, setTime, idPrefix }: {
 
 const nowTime = () => timeInputValue(new Date().toISOString());
 
+/* --------------------- código de barras e receita --------------------- */
+
+function BarcodePanel({ onFound, onBack }: { onFound: (food: Food) => void; onBack: () => void }) {
+  const { foods, actions } = useApp();
+  const { toast } = useToast();
+  const [code, setCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopScan = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setScanning(false);
+  };
+
+  useEffect(() => () => stopScan(), []);
+
+  const lookup = async (raw: string) => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length < 8) {
+      toast('Digite o código de barras completo', 'warning');
+      return;
+    }
+    const existing = foods.find((food) => food.barcode === digits);
+    if (existing) {
+      toast('Produto já está na sua base', 'success');
+      onFound(existing);
+      return;
+    }
+    setLoading(true);
+    try {
+      const found = await fetchFoodByBarcode(digits);
+      if (!found) {
+        toast('Produto não encontrado na Open Food Facts. Crie o alimento manualmente.', 'warning');
+        return;
+      }
+      const food: Food = { ...found, id: `custom-${makeId()}` };
+      await actions.addCustomFood(food);
+      toast('Produto salvo na sua base (funciona offline agora)', 'success');
+      onFound(food);
+    } catch {
+      toast('Sem internet para consultar a Open Food Facts agora', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startScan = async () => {
+    const Detector = (window as unknown as { BarcodeDetector?: new (options?: object) => { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+      toast('Este navegador não lê código de barras pela câmera. Digite o número.', 'warning');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      setScanning(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play();
+        }
+      });
+      const detector = new Detector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+      const tick = async () => {
+        if (!streamRef.current || !videoRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes.length) {
+            stopScan();
+            setCode(codes[0].rawValue);
+            void lookup(codes[0].rawValue);
+            return;
+          }
+        } catch {
+          /* quadro sem código */
+        }
+        if (streamRef.current) setTimeout(() => void tick(), 350);
+      };
+      setTimeout(() => void tick(), 500);
+    } catch {
+      toast('Não foi possível abrir a câmera', 'error');
+      stopScan();
+    }
+  };
+
+  return (
+    <div className="stack">
+      <p className="small muted" style={{ margin: 0 }}>
+        Aponte a câmera para o pacote ou digite o número. A consulta usa a Open Food Facts (base
+        colaborativa) e precisa de internet só neste momento; o produto salvo fica offline.
+        Confira os valores do rótulo antes de registrar.
+      </p>
+      {scanning ? (
+        <>
+          <video ref={videoRef} playsInline muted style={{ width: '100%', borderRadius: 14, background: '#000' }} />
+          <Button variant="soft" onClick={stopScan} block>
+            Parar câmera
+          </Button>
+        </>
+      ) : (
+        <Button variant="primary" icon="camera" onClick={() => void startScan()} block>
+          Ler com a câmera
+        </Button>
+      )}
+      <div className="field-row">
+        <Field label="Código de barras" htmlFor="barcode-code">
+          <input
+            id="barcode-code"
+            className="input"
+            inputMode="numeric"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="Ex.: 7891000100103"
+          />
+        </Field>
+        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+          <Button variant="soft" icon="search" disabled={loading} onClick={() => void lookup(code)} block>
+            {loading ? 'Buscando…' : 'Buscar produto'}
+          </Button>
+        </div>
+      </div>
+      <Button variant="ghost" onClick={onBack} block>
+        Voltar para a busca
+      </Button>
+    </div>
+  );
+}
+
+function RecipePanel({ onSaved, onBack }: { onSaved: (food: Food) => void; onBack: () => void }) {
+  const { foods, actions } = useApp();
+  const { toast } = useToast();
+  const [name, setName] = useState('');
+  const [servings, setServings] = useState(8);
+  const [query, setQuery] = useState('');
+  const [lines, setLines] = useState<CartLine[]>([]);
+
+  const results = useMemo(() => {
+    if (!query.trim()) return [];
+    return foods
+      .filter((food) => matchesQuery(food.name, query))
+      .sort((a, b) => searchRank(a.name, query) - searchRank(b.name, query))
+      .slice(0, 8);
+  }, [foods, query]);
+
+  const items = lines.map((line) => scale(line.food, line.grams));
+  const nutrition = recipeNutrition(items, servings);
+
+  const save = async () => {
+    if (!name.trim() || !lines.length) {
+      toast('Dê um nome e adicione ingredientes', 'warning');
+      return;
+    }
+    const draft = recipeToFood(name.trim(), items, servings);
+    const food: Food = { ...draft, id: `custom-${makeId()}` };
+    await actions.addCustomFood(food);
+    toast('Receita salva na sua base', 'success');
+    onSaved(food);
+  };
+
+  return (
+    <div className="stack">
+      <p className="small muted" style={{ margin: 0 }}>
+        Monte a receita com os ingredientes e o rendimento. Ela vira um alimento da sua base,
+        com os macros calculados por porção.
+      </p>
+      <div className="field-row">
+        <Field label="Nome da receita" htmlFor="recipe-name">
+          <input id="recipe-name" className="input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Bolo de cenoura" />
+        </Field>
+        <Field label="Rende (porções)" htmlFor="recipe-servings">
+          <NumberInput id="recipe-servings" value={servings} onChange={setServings} />
+        </Field>
+      </div>
+      <div className="search-box">
+        <Icon name="search" />
+        <input className="input" type="search" placeholder="Buscar ingrediente" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Buscar ingrediente" />
+      </div>
+      {results.length ? (
+        <div className="food-list">
+          {results.map((food) => (
+            <button
+              type="button"
+              key={food.id}
+              className="food-row"
+              onClick={() => {
+                setLines((prev) => [...prev, { key: `${food.id}-${Date.now()}`, food, grams: food.portions[0]?.grams ?? 100 }]);
+                setQuery('');
+              }}
+            >
+              <span className="food-row__body">
+                <span className="food-row__name">{food.name}</span>
+                <span className="food-row__meta">{food.per100.kcal} kcal/100 g</span>
+              </span>
+              <span className="food-row__add" aria-hidden="true"><Icon name="plus" /></span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {lines.length ? (
+        <div className="stack" style={{ gap: 8 }}>
+          {lines.map((line) => (
+            <div className="row" key={line.key} style={{ justifyContent: 'space-between', gap: 8 }}>
+              <span className="small" style={{ flex: 1 }}>{line.food.name}</span>
+              <span style={{ width: 110 }}>
+                <NumberInput
+                  id={`recipe-grams-${line.key}`}
+                  value={line.grams}
+                  onChange={(value) => setLines((prev) => prev.map((item) => (item.key === line.key ? { ...item, grams: value } : item)))}
+                />
+              </span>
+              <span className="tiny muted">g</span>
+              <button type="button" className="icon-btn" aria-label={`Remover ${line.food.name}`} onClick={() => setLines((prev) => prev.filter((item) => item.key !== line.key))}>
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          ))}
+          <p className="small muted" style={{ margin: 0 }}>
+            Total {nutrition.totalGrams} g · por porção ({nutrition.perServing.grams} g):{' '}
+            <b>{nutrition.perServing.kcal} kcal</b>, {nutrition.perServing.carbs} g de carboidratos,{' '}
+            {nutrition.perServing.protein} g de proteína
+          </p>
+        </div>
+      ) : null}
+      <div className="field-row">
+        <Button variant="ghost" onClick={onBack} block>Voltar</Button>
+        <Button variant="primary" icon="check" disabled={!name.trim() || !lines.length} onClick={() => void save()} block>
+          Salvar receita
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AddMealSheet({
   open,
   onClose,
@@ -70,7 +308,8 @@ export function AddMealSheet({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Todos');
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [mode, setMode] = useState<'buscar' | 'novo'>('buscar');
+  const [mode, setMode] = useState<'buscar' | 'novo' | 'barcode' | 'receita'>('buscar');
+  const [visibleCount, setVisibleCount] = useState(60);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -90,7 +329,13 @@ export function AddMealSheet({
           : foods.filter((food) =>
               category === 'Todos' ? true : category === 'Favoritos' ? Boolean(food.favorite) : food.category === category,
             );
-    return base.filter((food) => matchesQuery(food.name, query));
+    const matched = base.filter((food) => matchesQuery(food.name, query));
+    if (!query.trim()) return matched;
+    return [...matched].sort(
+      (a, b) =>
+        searchRank(a.name, query, (a.favorite ? 8 : 0) + (a.custom ? 5 : 0)) -
+        searchRank(b.name, query, (b.favorite ? 8 : 0) + (b.custom ? 5 : 0)),
+    );
   }, [foods, logs, query, category]);
 
   const yesterdayMeal = useMemo(() => {
@@ -255,7 +500,17 @@ export function AddMealSheet({
         options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label.replace('Café da manhã', 'Café').replace('Lanches', 'Lanche') }))}
       />
 
-      {mode === 'buscar' ? (
+      {mode === 'barcode' ? (
+        <BarcodePanel
+          onBack={() => setMode('buscar')}
+          onFound={(food) => { addFood(food); setMode('buscar'); }}
+        />
+      ) : mode === 'receita' ? (
+        <RecipePanel
+          onBack={() => setMode('buscar')}
+          onSaved={(food) => { addFood(food); setMode('buscar'); }}
+        />
+      ) : mode === 'buscar' ? (
         <>
           {yesterdayMeal.length || savedMeals.length ? (
             <div className="stack" style={{ gap: 8 }}>
@@ -293,7 +548,7 @@ export function AddMealSheet({
               type="search"
               placeholder="Buscar alimento"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => { setQuery(event.target.value); setVisibleCount(60); }}
               aria-label="Buscar alimento"
             />
             {query ? (
@@ -309,7 +564,7 @@ export function AddMealSheet({
                 key={item}
                 type="button"
                 className={`cat-pill${category === item ? ' is-active' : ''}`}
-                onClick={() => setCategory(item)}
+                onClick={() => { setCategory(item); setVisibleCount(60); }}
               >
                 {item}
               </button>
@@ -318,7 +573,7 @@ export function AddMealSheet({
 
           <div className="food-list">
             {filtered.length ? (
-              filtered.map((food) => (
+              filtered.slice(0, visibleCount).map((food) => (
                 <div className="food-row-wrap" key={food.id}>
                   <button type="button" className="food-row" onClick={() => addFood(food)}>
                     <span className={`log-item__icon${food.favorite ? ' log-item__icon--mint' : ''}`} style={{ width: 34, height: 34 }}>
@@ -361,9 +616,22 @@ export function AddMealSheet({
             )}
           </div>
 
-          <Button variant="soft" icon="plus" onClick={() => setMode('novo')} block>
-            Criar alimento personalizado
-          </Button>
+          {filtered.length > visibleCount ? (
+            <Button variant="soft" onClick={() => setVisibleCount((count) => count + 60)} block>
+              Mostrar mais ({filtered.length - visibleCount} restantes)
+            </Button>
+          ) : null}
+          <div className="field-row">
+            <Button variant="soft" icon="plus" onClick={() => setMode('novo')} block>
+              Criar alimento
+            </Button>
+            <Button variant="soft" icon="barcode" onClick={() => setMode('barcode')} block>
+              Código de barras
+            </Button>
+            <Button variant="soft" icon="book" onClick={() => setMode('receita')} block>
+              Nova receita
+            </Button>
+          </div>
         </>
       ) : (
         <div className="stack">
@@ -1022,11 +1290,132 @@ export function EditLogSheet({ log, onClose }: { log: LogEntry | null; onClose: 
         </>
       ) : null}
 
+      {draft.kind === 'hypo' ? (
+        <div className="field-row">
+          <Field label="Glicemia do episódio (mg/dL)" htmlFor="edit-hypo">
+            <NumberInput id="edit-hypo" value={draft.mgdl} onChange={(value) => set({ mgdl: value } as Partial<LogEntry>)} />
+          </Field>
+          <Field label="Carboidrato rápido (g)" htmlFor="edit-hypo-grams">
+            <NumberInput id="edit-hypo-grams" value={draft.treatmentGrams} onChange={(value) => set({ treatmentGrams: value } as Partial<LogEntry>)} />
+          </Field>
+        </div>
+      ) : null}
+
       <Field label="Observação (opcional)" htmlFor="edit-note">
         <input id="edit-note" className="input" value={draft.note ?? ''} placeholder="Sem observação"
           onChange={(event) => set({ note: event.target.value || undefined } as Partial<LogEntry>)} />
       </Field>
       <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="edit" />
+    </Sheet>
+  );
+}
+
+/* ------------------------- hipoglicemia guiada ------------------------- */
+
+const FAST_CARBS = [
+  '1 copo (200 ml) de suco de laranja — ~20 g',
+  '3 a 4 balas de glicose/dextrose — ~15 g',
+  '1 colher de sopa de mel ou açúcar — ~15 g',
+  '1 copo de refrigerante comum — ~20 g',
+];
+
+export function HypoSheet({ open, onClose, initialMgdl }: { open: boolean; onClose: () => void; initialMgdl?: number }) {
+  const { actions } = useApp();
+  const { toast } = useToast();
+  const [mgdl, setMgdl] = useState(initialMgdl ? String(initialMgdl) : '');
+  const [grams, setGrams] = useState(15);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [resolved, setResolved] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (secondsLeft == null || secondsLeft <= 0) return;
+    const timer = setTimeout(() => setSecondsLeft((value) => (value == null ? null : value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [secondsLeft]);
+
+  const timerLabel =
+    secondsLeft == null
+      ? null
+      : secondsLeft > 0
+        ? `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`
+        : 'Hora de remedir';
+
+  const save = async () => {
+    const start = Number(mgdl);
+    if (!start || start < 20 || start > 600) {
+      toast('Informe a glicemia do episódio', 'warning');
+      return;
+    }
+    setSaving(true);
+    try {
+      await actions.addHypo(start, grams, resolved ? Number(resolved) : undefined);
+      toast('Episódio de hipoglicemia registrado', 'success');
+      onClose();
+    } catch {
+      toast('Não foi possível registrar', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Tratar hipoglicemia"
+      subtitle="Regra 15-15: carboidrato rápido, espera e remede"
+      icon="alert"
+      footer={
+        <>
+          <Button variant="soft" onClick={onClose} block>Cancelar</Button>
+          <Button variant="primary" disabled={saving} onClick={() => void save()} block>
+            {saving ? 'Salvando…' : 'Registrar episódio'}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="disclaimer">
+          <b>Se os sintomas forem graves</b> (confusão, desmaio, convulsão) ou você não conseguir
+          engolir, peça ajuda e procure atendimento de emergência. Este guia não substitui o
+          plano combinado com sua equipe de saúde.
+        </div>
+        <div className="field-row">
+          <Field label="Glicemia agora (mg/dL)" htmlFor="hypo-mgdl">
+            <input id="hypo-mgdl" className="input" type="number" inputMode="numeric" min={20} max={600} value={mgdl} onChange={(event) => setMgdl(event.target.value)} placeholder="Ex.: 62" />
+          </Field>
+          <Field label="Carboidrato rápido (g)" htmlFor="hypo-grams">
+            <NumberInput id="hypo-grams" value={grams} onChange={setGrams} />
+          </Field>
+        </div>
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="small strong">Opções rápidas (~15 g)</span>
+          {FAST_CARBS.map((item) => (
+            <span key={item} className="small muted">• {item}</span>
+          ))}
+        </div>
+        {secondsLeft == null ? (
+          <Button variant="primary" icon="clock" onClick={() => setSecondsLeft(15 * 60)} block>
+            Já tratei — iniciar espera de 15 min
+          </Button>
+        ) : (
+          <div className="stack" style={{ gap: 8, textAlign: 'center' }}>
+            <div className="num" style={{ fontSize: '2.2rem', fontWeight: 700 }}>{timerLabel}</div>
+            <span className="small muted">
+              {secondsLeft > 0
+                ? 'Aguarde sem comer mais nada (a não ser que os sintomas piorem).'
+                : 'Remeda a glicemia. Se continuar abaixo de 70, repita o tratamento.'}
+            </span>
+            {secondsLeft > 0 ? (
+              <Button variant="ghost" onClick={() => setSecondsLeft(0)} block>Remedir agora</Button>
+            ) : null}
+          </div>
+        )}
+        <Field label="Glicemia após o tratamento (mg/dL)" htmlFor="hypo-resolved" hint="Preencha ao remedir; entra também no histórico de glicemia">
+          <input id="hypo-resolved" className="input" type="number" inputMode="numeric" min={20} max={600} value={resolved} onChange={(event) => setResolved(event.target.value)} placeholder="Ex.: 95" />
+        </Field>
+      </div>
     </Sheet>
   );
 }
