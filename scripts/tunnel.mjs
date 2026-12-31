@@ -66,6 +66,7 @@ const main = async () => {
     const text = chunk.toString();
     if (process.env.DEBUG_TUNNEL) process.stderr.write(text);
     if (announced) return;
+    // eslint-disable-next-line no-control-regex -- removendo códigos ANSI da saída do cloudflared
     const clean = text.replace(/\x1b\[[0-9;]*m/g, '');
     const match = clean.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
     if (!match) return;
