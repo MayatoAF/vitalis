@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
 import { AppProvider, useApp } from './state/AppContext';
 import { ToastProvider } from './state/ToastContext';
 import { useHashRoute } from './state/useHashRoute';
@@ -7,13 +7,15 @@ import { AppShell } from './components/AppShell';
 import { Logo } from './components/ui';
 import { Icon } from './components/Icon';
 import { TodayScreen } from './screens/Today';
-import { NutritionScreen } from './screens/Nutrition';
-import { HydrationScreen } from './screens/Hydration';
-import { CarbsScreen } from './screens/Carbs';
-import { GlucoseScreen } from './screens/Glucose';
-import { ProgressScreen } from './screens/Progress';
-import { SettingsScreen } from './screens/Settings';
-import { OnboardingScreen } from './screens/Onboarding';
+
+// Telas fora da inicial carregam sob demanda (code splitting por rota).
+const NutritionScreen = lazy(() => import('./screens/Nutrition').then((m) => ({ default: m.NutritionScreen })));
+const HydrationScreen = lazy(() => import('./screens/Hydration').then((m) => ({ default: m.HydrationScreen })));
+const CarbsScreen = lazy(() => import('./screens/Carbs').then((m) => ({ default: m.CarbsScreen })));
+const GlucoseScreen = lazy(() => import('./screens/Glucose').then((m) => ({ default: m.GlucoseScreen })));
+const ProgressScreen = lazy(() => import('./screens/Progress').then((m) => ({ default: m.ProgressScreen })));
+const SettingsScreen = lazy(() => import('./screens/Settings').then((m) => ({ default: m.SettingsScreen })));
+const OnboardingScreen = lazy(() => import('./screens/Onboarding').then((m) => ({ default: m.OnboardingScreen })));
 
 function Splash() {
   return (
@@ -84,18 +86,26 @@ function Router() {
     );
   }
 
-  if (!profile?.onboarded) return <OnboardingScreen />;
+  if (!profile?.onboarded) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <OnboardingScreen />
+      </Suspense>
+    );
+  }
 
   return (
     <AppShell route={route}>
       <StorageWarning />
-      {route === 'today' ? <TodayScreen onNavigate={navigate} /> : null}
-      {route === 'nutrition' ? <NutritionScreen /> : null}
-      {route === 'hydration' ? <HydrationScreen /> : null}
-      {route === 'carbs' ? <CarbsScreen /> : null}
-      {route === 'glucose' ? <GlucoseScreen /> : null}
-      {route === 'progress' ? <ProgressScreen /> : null}
-      {route === 'settings' ? <SettingsScreen /> : null}
+      <Suspense fallback={<div className="scene-fallback">Carregando…</div>}>
+        {route === 'today' ? <TodayScreen onNavigate={navigate} /> : null}
+        {route === 'nutrition' ? <NutritionScreen /> : null}
+        {route === 'hydration' ? <HydrationScreen /> : null}
+        {route === 'carbs' ? <CarbsScreen /> : null}
+        {route === 'glucose' ? <GlucoseScreen /> : null}
+        {route === 'progress' ? <ProgressScreen /> : null}
+        {route === 'settings' ? <SettingsScreen /> : null}
+      </Suspense>
     </AppShell>
   );
 }
@@ -108,7 +118,6 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // eslint-disable-next-line no-console
     console.error('[Vitalis] erro de interface', error, info.componentStack);
   }
 
