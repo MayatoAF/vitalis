@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
-import { useToast } from '../state/ToastContext';
-import { addDays, formatDayMonth, todayISO } from '../domain/dates';
+import { formatDayMonth, todayISO } from '../domain/dates';
 import { bmiCategory, calcBMI, clamp, formatDecimal, glucoseStats, idealWeightRange, streakDays } from '../domain/health';
 import { daySummaries, glucoseSeries, latestWeight, uniqueDatesWithLogs, weightSeries } from '../domain/selectors';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Card, CardHead, Chip, EmptyState, ScreenHead, Stat } from '../components/ui';
 import { LineChart, WeeklyBars } from '../components/charts';
-import { AddWeightSheet } from '../components/AddSheets';
+import { AddWeightSheet, EditLogSheet } from '../components/LazySheets';
+import { useDeleteLog } from '../components/useDeleteLog';
+import type { LogEntry } from '../db/types';
 
 function bmiPosition(bmi: number): number {
   return clamp(((bmi - 15) / (40 - 15)) * 100, 2, 98);
@@ -15,8 +16,9 @@ function bmiPosition(bmi: number): number {
 
 export function ProgressScreen() {
   const { profile, goals, logs, actions } = useApp();
-  const { toast } = useToast();
+  const deleteLog = useDeleteLog();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<LogEntry | null>(null);
   const today = todayISO();
 
   const weights = useMemo(() => weightSeries(logs, 30), [logs]);
@@ -221,13 +223,13 @@ export function ProgressScreen() {
                   <div className="log-item__title">{formatDecimal(log.kg)} kg</div>
                   <div className="log-item__meta">{formatDayMonth(log.date)}</div>
                 </div>
+                <button type="button" className="log-item__del" onClick={() => setEditing(log)} aria-label="Editar pesagem">
+                  <Icon name="edit" />
+                </button>
                 <button
                   type="button"
                   className="log-item__del"
-                  onClick={() => {
-                    void actions.deleteLog(log.id);
-                    toast('Pesagem removida');
-                  }}
+                  onClick={() => void deleteLog(log, 'Pesagem removida')}
                   aria-label="Remover pesagem"
                 >
                   <Icon name="trash" />
@@ -250,10 +252,11 @@ export function ProgressScreen() {
       <AddWeightSheet
         open={open}
         onClose={() => setOpen(false)}
-        onAdd={async (kg) => {
-          await actions.addWeight(kg);
+        onAdd={async (kg, when) => {
+          await actions.addWeight(kg, undefined, when);
         }}
       />
+      <EditLogSheet log={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
