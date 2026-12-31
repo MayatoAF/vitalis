@@ -22,6 +22,7 @@ const ICON_BY_KIND: Record<string, IconName> = {
   weight: 'scale',
   insulin: 'syringe',
   exercise: 'dumbbell',
+  hypo: 'alert',
 };
 
 const TONE_BY_KIND: Record<string, string> = {
@@ -31,6 +32,7 @@ const TONE_BY_KIND: Record<string, string> = {
   weight: 'violet',
   insulin: 'rose',
   exercise: 'mint',
+  hypo: 'rose',
 };
 
 function mealTypeLabel(type: MealType): string {
@@ -466,6 +468,11 @@ export function TodayScreen({ onNavigate }: { onNavigate: (route: Route) => void
                 desc = `${log.minutes} min de exercício`;
                 value = `−${log.kcal}`;
                 unit = 'kcal';
+              } else if (log.kind === 'hypo') {
+                title = 'Hipoglicemia';
+                desc = `Tratada com ${log.treatmentGrams} g de carboidrato rápido${log.resolvedMgdl ? ` · subiu para ${log.resolvedMgdl} mg/dL` : ''}`;
+                value = `${log.mgdl}`;
+                unit = 'mg/dL';
               }
 
               return (
