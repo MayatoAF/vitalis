@@ -1,27 +1,31 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
-import { useToast } from '../state/ToastContext';
 import { MEAL_TYPES, type MealType } from '../db/types';
 import { addDays, timeLabel, todayISO } from '../domain/dates';
-import { formatKcal, formatG, progressPct } from '../domain/health';
-import { mealTotals, mealsByType, mealsOfDate, mealsTotals } from '../domain/selectors';
+import { formatKcal, progressPct } from '../domain/health';
+import { exerciseTotal, mealTotals, mealsByType, mealsOfDate, mealsTotals } from '../domain/selectors';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Card, CardHead, Chip, EmptyState, MacroBar, ProgressRing, ScreenHead } from '../components/ui';
-import { AddMealSheet } from '../components/AddSheets';
+import { AddExerciseSheet, AddMealSheet, EditLogSheet } from '../components/LazySheets';
+import { useDeleteLog } from '../components/useDeleteLog';
+import type { LogEntry } from '../db/types';
 import { WeeklyBars } from '../components/charts';
 import { useMediaQuery } from '../state/useMediaQuery';
 
 export function NutritionScreen() {
   const { profile, goals, logs, actions } = useApp();
-  const { toast } = useToast();
+  const deleteLog = useDeleteLog();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [exerciseOpen, setExerciseOpen] = useState(false);
+  const [editing, setEditing] = useState<LogEntry | null>(null);
   const [mealType, setMealType] = useState<MealType>('almoco');
   const compact = useMediaQuery('(max-width: 480px)');
 
   const today = todayISO();
   const meals = useMemo(() => mealsOfDate(logs, today), [logs, today]);
   const totals = useMemo(() => mealsTotals(meals), [meals]);
-  const remaining = goals.kcal - totals.kcal;
+  const exercise = useMemo(() => exerciseTotal(logs, today), [logs, today]);
+  const remaining = goals.kcal - totals.kcal + exercise.kcal;
 
   const week = useMemo(() => {
     return Array.from({ length: 7 }, (_, index) => {
@@ -53,7 +57,16 @@ export function NutritionScreen() {
 
       <div className="grid-2">
         <Card glow>
-          <CardHead title="Balanço do dia" icon="flame" sub={`Meta calculada a partir do seu perfil (${goals.tdee} kcal de gasto estimado)`} />
+          <CardHead
+            title="Balanço do dia"
+            icon="flame"
+            sub={`Meta do perfil (${goals.tdee} kcal de gasto estimado)${exercise.kcal ? ` + ${exercise.kcal} kcal de exercício` : ''}`}
+            action={
+              <Button size="sm" variant="soft" icon="dumbbell" onClick={() => setExerciseOpen(true)}>
+                Exercício
+              </Button>
+            }
+          />
           <div className="row" style={{ gap: compact ? 14 : 22, alignItems: 'center', flexWrap: 'wrap' }}>
             <ProgressRing
               value={totals.kcal}
@@ -112,6 +125,13 @@ export function NutritionScreen() {
             <MacroBar label="Gorduras" value={totals.fat} goal={goals.fat} tone="fat" />
             <MacroBar label="Fibras" value={totals.fiber} goal={goals.fiber} tone="fiber" />
           </div>
+          {totals.sugar > 0 || totals.sodium > 0 ? (
+            <div className="row tiny muted" style={{ marginTop: 12, gap: 14, flexWrap: 'wrap' }}>
+              {totals.sugar > 0 ? <span>Açúcares {Math.round(totals.sugar)} g</span> : null}
+              {totals.sodium > 0 ? <span>Sódio {Math.round(totals.sodium)} mg</span> : null}
+              <span>(só alimentos com o dado informado)</span>
+            </div>
+          ) : null}
           <div className="row tiny muted" style={{ marginTop: 14, gap: 6 }}>
             <Icon name="info" size={13} />
             Valores de referência aproximados. Ajuste as metas em Ajustes.
@@ -198,18 +218,20 @@ export function NutritionScreen() {
                         <div className="row tiny muted" style={{ marginTop: 6, gap: 8 }}>
                           <span>{timeLabel(meal.createdAt)}</span>
                           {meal.note ? <span>· {meal.note}</span> : null}
-                          <button
-                            type="button"
-                            className="log-item__del"
-                            style={{ opacity: 0.65, marginLeft: 'auto' }}
-                            onClick={() => {
-                              void actions.deleteLog(meal.id);
-                              toast('Refeição removida');
-                            }}
-                            aria-label="Remover refeição"
-                          >
-                            <Icon name="trash" size={13} />
-                          </button>
+                          <span style={{ marginLeft: 'auto', display: 'flex', gap: 2 }}>
+                            <button type="button" className="log-item__del" style={{ opacity: 0.65 }} onClick={() => setEditing(meal)} aria-label="Editar refeição">
+                              <Icon name="edit" size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="log-item__del"
+                              style={{ opacity: 0.65 }}
+                              onClick={() => void deleteLog(meal, 'Refeição removida')}
+                              aria-label="Remover refeição"
+                            >
+                              <Icon name="trash" size={13} />
+                            </button>
+                          </span>
                         </div>
                       </div>
                     ))}
@@ -248,10 +270,18 @@ export function NutritionScreen() {
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         initialType={mealType}
-        onAdd={async (type, items, note) => {
-          await actions.addMeal(type, items, note);
+        onAdd={async (type, items, note, when) => {
+          await actions.addMeal(type, items, note, when);
         }}
       />
+      <AddExerciseSheet
+        open={exerciseOpen}
+        onClose={() => setExerciseOpen(false)}
+        onAdd={async (activity, minutes, kcal, when) => {
+          await actions.addExercise(activity, minutes, kcal, when);
+        }}
+      />
+      <EditLogSheet log={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
