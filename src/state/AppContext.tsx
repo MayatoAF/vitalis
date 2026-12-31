@@ -1,23 +1,43 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { db } from '../db/db';
-import { DEFAULT_PROFILE, type Food, type Goals, type LogEntry, type MealItem, type MealType, type Profile, type GlucoseContext } from '../db/types';
-import { addDays, makeId, nowISO, todayISO } from '../domain/dates';
+import {
+  DEFAULT_PROFILE,
+  type Food,
+  type Goals,
+  type LogEntry,
+  type LogWhen,
+  type MealItem,
+  type MealType,
+  type Profile,
+  type GlucoseContext,
+  type SavedMeal,
+} from '../db/types';
+import { makeId, nowISO, todayISO } from '../domain/dates';
 import { buildDemoData } from '../domain/demo';
 import { calcGoals } from '../domain/health';
+import { validateBackup } from '../domain/backup';
+import { checkReminders } from '../domain/reminders';
 
 export interface AppActions {
   saveProfile: (patch: Partial<Profile>) => Promise<void>;
-  addMeal: (mealType: MealType, items: MealItem[], note?: string) => Promise<void>;
-  addWater: (ml: number, label?: string) => Promise<void>;
-  addGlucose: (mgdl: number, context: GlucoseContext, note?: string) => Promise<void>;
-  addWeight: (kg: number, bodyFat?: number) => Promise<void>;
-  addInsulin: (units: number, insulinType: 'rapida' | 'basal') => Promise<void>;
-  deleteLog: (id: string) => Promise<void>;
-  addCustomFood: (food: Omit<Food, 'id'>) => Promise<void>;
+  addMeal: (mealType: MealType, items: MealItem[], note?: string, when?: LogWhen) => Promise<void>;
+  addWater: (ml: number, label?: string, when?: LogWhen) => Promise<void>;
+  addGlucose: (mgdl: number, context: GlucoseContext, note?: string, when?: LogWhen) => Promise<void>;
+  addWeight: (kg: number, bodyFat?: number, when?: LogWhen) => Promise<void>;
+  addInsulin: (units: number, insulinType: 'rapida' | 'basal', when?: LogWhen) => Promise<void>;
+  addExercise: (activity: string, minutes: number, kcal: number, when?: LogWhen) => Promise<void>;
+  updateLog: (log: LogEntry) => Promise<void>;
+  deleteLog: (id: string) => Promise<LogEntry | null>;
+  restoreLog: (log: LogEntry) => Promise<void>;
+  addCustomFood: (food: Omit<Food, 'id'> & { id?: string }) => Promise<void>;
+  updateFood: (food: Food) => Promise<void>;
+  deleteFood: (id: string) => Promise<void>;
   toggleFavorite: (food: Food) => Promise<void>;
+  saveMealTemplate: (name: string, mealType: MealType, items: MealItem[]) => Promise<void>;
+  deleteMealTemplate: (id: string) => Promise<void>;
   loadDemo: () => Promise<void>;
   clearAll: () => Promise<void>;
-  importBackup: (backup: unknown) => Promise<{ logs: number; foods: number }>;
+  importBackup: (backup: unknown) => Promise<{ logs: number; foods: number; skipped: number }>;
   refresh: () => Promise<void>;
   setTheme: (theme: Profile['theme']) => Promise<void>;
 }
@@ -28,6 +48,7 @@ interface AppContextValue {
   profile: Profile | null;
   logs: LogEntry[];
   foods: Food[];
+  savedMeals: SavedMeal[];
   goals: Goals;
   today: string;
   storageMode: 'indexeddb' | 'memory';
@@ -35,17 +56,20 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+const SYNC_CHANNEL = 'vitalis-sync';
 
 const loadAll = async () => {
   await db.open();
-  const today = todayISO();
-  const [profile, logs, foods] = await Promise.all([
+  const [profile, logs, foods, savedMeals] = await Promise.all([
     db.getProfile(),
-    db.listLogs({ since: addDays(today, -400) }),
+    db.listLogs(),
     db.listFoods(),
+    db.listSavedMeals(),
   ]);
-  return { profile, logs, foods };
+  return { profile, logs, foods, savedMeals };
 };
+
+const whenOrNow = (when?: LogWhen): LogWhen => when ?? { date: todayISO(), createdAt: nowISO() };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -53,13 +77,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [foods, setFoods] = useState<Food[]>([]);
+  const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
   const [today, setToday] = useState(todayISO());
   const mounted = useRef(true);
   const profileRef = useRef<Profile | null>(null);
+  const logsRef = useRef<LogEntry[]>([]);
+  const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+  useEffect(() => {
+    logsRef.current = logs;
+  }, [logs]);
+
+  const applyData = useCallback((data: Awaited<ReturnType<typeof loadAll>>) => {
+    profileRef.current = data.profile;
+    setProfile(data.profile);
+    setLogs(data.logs);
+    setFoods(data.foods);
+    setSavedMeals(data.savedMeals);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    applyData(await loadAll());
+  }, [applyData]);
+
+  /** Avisa outras abas abertas para recarregarem (mesmo aparelho, mesmo banco). */
+  const broadcast = useCallback(() => {
+    try {
+      channelRef.current?.postMessage({ type: 'changed', at: Date.now() });
+    } catch {
+      /* canal opcional */
+    }
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -67,9 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const data = await loadAll();
         if (!mounted.current) return;
-        setProfile(data.profile);
-        setLogs(data.logs);
-        setFoods(data.foods);
+        applyData(data);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Falha ao carregar os dados');
       } finally {
@@ -79,7 +128,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [applyData]);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(SYNC_CHANNEL);
+    channelRef.current = channel;
+    channel.onmessage = () => {
+      void refresh();
+    };
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, [refresh]);
 
   useEffect(() => {
     const check = () => setToday(todayISO());
@@ -93,22 +155,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Lembretes opt-in (água, glicemia pós-refeição, pesagem)
+  useEffect(() => {
+    if (!profile?.onboarded || !profile.reminders) return;
+    const run = () => checkReminders(profileRef.current, logsRef.current);
+    run();
+    const interval = window.setInterval(run, 60_000);
+    return () => window.clearInterval(interval);
+  }, [profile?.onboarded, profile?.reminders]);
+
   const goals = useMemo(() => calcGoals(profile ?? DEFAULT_PROFILE), [profile]);
 
-  const refresh = useCallback(async () => {
-    const data = await loadAll();
-    setProfile(data.profile);
-    setLogs(data.logs);
-    setFoods(data.foods);
-  }, []);
-
-  const saveProfile = useCallback(async (patch: Partial<Profile>) => {
-    const base = profileRef.current ?? { ...DEFAULT_PROFILE, createdAt: nowISO(), onboarded: true };
-    const next: Profile = { ...base, ...patch, id: 'me', updatedAt: nowISO() };
-    profileRef.current = next;
-    setProfile(next);
-    await db.saveProfile(next);
-  }, []);
+  const saveProfile = useCallback(
+    async (patch: Partial<Profile>) => {
+      const base = profileRef.current ?? { ...DEFAULT_PROFILE, createdAt: nowISO(), onboarded: true };
+      const next: Profile = { ...base, ...patch, id: 'me', updatedAt: nowISO() };
+      profileRef.current = next;
+      setProfile(next);
+      await db.saveProfile(next);
+      broadcast();
+    },
+    [broadcast],
+  );
 
   const setTheme = useCallback(
     async (theme: Profile['theme']) => {
@@ -117,82 +185,169 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [saveProfile],
   );
 
-  const persistLog = useCallback(async (log: LogEntry, extra?: (entry: LogEntry) => void) => {
-    await db.putLog(log);
-    setLogs((prev) => [...prev, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-    if (extra) extra(log);
-  }, []);
+  const persistLog = useCallback(
+    async (log: LogEntry) => {
+      await db.putLog(log);
+      setLogs((prev) => [...prev.filter((item) => item.id !== log.id), log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      broadcast();
+    },
+    [broadcast],
+  );
 
   const addMeal = useCallback(
-    async (mealType: MealType, items: MealItem[], note?: string) => {
-      const log: LogEntry = {
-        id: makeId(),
-        kind: 'meal',
-        date: todayISO(),
-        createdAt: nowISO(),
-        mealType,
-        items,
-        note,
-      };
-      await persistLog(log);
+    async (mealType: MealType, items: MealItem[], note?: string, when?: LogWhen) => {
+      const at = whenOrNow(when);
+      await persistLog({ id: makeId(), kind: 'meal', date: at.date, createdAt: at.createdAt, mealType, items, note });
     },
     [persistLog],
   );
 
   const addWater = useCallback(
-    async (ml: number, label?: string) => {
+    async (ml: number, label?: string, when?: LogWhen) => {
       if (!Number.isFinite(ml) || ml <= 0) return;
-      const log: LogEntry = { id: makeId(), kind: 'water', date: todayISO(), createdAt: nowISO(), ml: Math.round(ml), label };
-      await persistLog(log);
+      const at = whenOrNow(when);
+      await persistLog({ id: makeId(), kind: 'water', date: at.date, createdAt: at.createdAt, ml: Math.round(ml), label });
     },
     [persistLog],
   );
 
   const addGlucose = useCallback(
-    async (mgdl: number, context: GlucoseContext, note?: string) => {
+    async (mgdl: number, context: GlucoseContext, note?: string, when?: LogWhen) => {
       if (!Number.isFinite(mgdl) || mgdl <= 0) return;
-      const log: LogEntry = { id: makeId(), kind: 'glucose', date: todayISO(), createdAt: nowISO(), mgdl: Math.round(mgdl), context, note };
-      await persistLog(log);
+      const at = whenOrNow(when);
+      await persistLog({ id: makeId(), kind: 'glucose', date: at.date, createdAt: at.createdAt, mgdl: Math.round(mgdl), context, note });
     },
     [persistLog],
   );
 
   const addWeight = useCallback(
-    async (kg: number, bodyFat?: number) => {
+    async (kg: number, bodyFat?: number, when?: LogWhen) => {
       if (!Number.isFinite(kg) || kg <= 0) return;
-      const log: LogEntry = { id: makeId(), kind: 'weight', date: todayISO(), createdAt: nowISO(), kg: Math.round(kg * 10) / 10, bodyFat };
-      await db.putLog(log);
-      setLogs((prev) => [...prev, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-      await saveProfile({ weightKg: Math.round(kg * 10) / 10 });
+      const at = whenOrNow(when);
+      const rounded = Math.round(kg * 10) / 10;
+      await persistLog({ id: makeId(), kind: 'weight', date: at.date, createdAt: at.createdAt, kg: rounded, bodyFat });
+      // Só a pesagem de hoje atualiza o peso do perfil (retroagir não reescreve o presente)
+      if (at.date === todayISO()) await saveProfile({ weightKg: rounded });
     },
-    [saveProfile],
+    [persistLog, saveProfile],
   );
 
   const addInsulin = useCallback(
-    async (units: number, insulinType: 'rapida' | 'basal') => {
+    async (units: number, insulinType: 'rapida' | 'basal', when?: LogWhen) => {
       if (!Number.isFinite(units) || units <= 0) return;
-      const log: LogEntry = { id: makeId(), kind: 'insulin', date: todayISO(), createdAt: nowISO(), units: Math.round(units * 2) / 2, insulinType };
+      const at = whenOrNow(when);
+      const step = profileRef.current?.doseStep && profileRef.current.doseStep > 0 ? profileRef.current.doseStep : 0.5;
+      await persistLog({
+        id: makeId(),
+        kind: 'insulin',
+        date: at.date,
+        createdAt: at.createdAt,
+        units: Math.round(units / step) * step,
+        insulinType,
+      });
+    },
+    [persistLog],
+  );
+
+  const addExercise = useCallback(
+    async (activity: string, minutes: number, kcal: number, when?: LogWhen) => {
+      if (!Number.isFinite(minutes) || minutes <= 0) return;
+      const at = whenOrNow(when);
+      await persistLog({
+        id: makeId(),
+        kind: 'exercise',
+        date: at.date,
+        createdAt: at.createdAt,
+        activity,
+        minutes: Math.round(minutes),
+        kcal: Math.max(0, Math.round(kcal)),
+      });
+    },
+    [persistLog],
+  );
+
+  const updateLog = useCallback(
+    async (log: LogEntry) => {
+      await persistLog(log);
+      if (log.kind === 'weight' && log.date === todayISO()) await saveProfile({ weightKg: log.kg });
+    },
+    [persistLog, saveProfile],
+  );
+
+  const deleteLog = useCallback(
+    async (id: string): Promise<LogEntry | null> => {
+      const removed = logsRef.current.find((log) => log.id === id) ?? null;
+      await db.deleteLog(id);
+      setLogs((prev) => prev.filter((log) => log.id !== id));
+      broadcast();
+      return removed;
+    },
+    [broadcast],
+  );
+
+  const restoreLog = useCallback(
+    async (log: LogEntry) => {
       await persistLog(log);
     },
     [persistLog],
   );
 
-  const deleteLog = useCallback(async (id: string) => {
-    await db.deleteLog(id);
-    setLogs((prev) => prev.filter((log) => log.id !== id));
-  }, []);
+  const addCustomFood = useCallback(
+    async (food: Omit<Food, 'id'> & { id?: string }) => {
+      const full: Food = { ...food, id: food.id ?? `custom-${makeId()}`, custom: true };
+      await db.putFood(full);
+      setFoods((prev) => [full, ...prev.filter((item) => item.id !== full.id)]);
+      broadcast();
+    },
+    [broadcast],
+  );
 
-  const addCustomFood = useCallback(async (food: Omit<Food, 'id'>) => {
-    const full: Food = { ...food, id: `custom-${makeId()}`, custom: true };
-    await db.putFood(full);
-    setFoods((prev) => [full, ...prev]);
-  }, []);
+  const updateFood = useCallback(
+    async (food: Food) => {
+      await db.putFood(food);
+      setFoods((prev) => prev.map((item) => (item.id === food.id ? food : item)));
+      broadcast();
+    },
+    [broadcast],
+  );
 
-  const toggleFavorite = useCallback(async (food: Food) => {
-    const updated = { ...food, favorite: !food.favorite };
-    await db.putFood(updated);
-    setFoods((prev) => prev.map((item) => (item.id === food.id ? updated : item)));
-  }, []);
+  const deleteFood = useCallback(
+    async (id: string) => {
+      await db.deleteFood(id);
+      setFoods((prev) => prev.filter((item) => item.id !== id));
+      broadcast();
+    },
+    [broadcast],
+  );
+
+  const toggleFavorite = useCallback(
+    async (food: Food) => {
+      const updated = { ...food, favorite: !food.favorite };
+      await db.putFood(updated);
+      setFoods((prev) => prev.map((item) => (item.id === food.id ? updated : item)));
+      broadcast();
+    },
+    [broadcast],
+  );
+
+  const saveMealTemplate = useCallback(
+    async (name: string, mealType: MealType, items: MealItem[]) => {
+      const meal: SavedMeal = { id: makeId(), name: name.trim() || 'Refeição salva', mealType, items, createdAt: nowISO() };
+      await db.putSavedMeal(meal);
+      setSavedMeals((prev) => [...prev, meal].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
+      broadcast();
+    },
+    [broadcast],
+  );
+
+  const deleteMealTemplate = useCallback(
+    async (id: string) => {
+      await db.deleteSavedMeal(id);
+      setSavedMeals((prev) => prev.filter((meal) => meal.id !== id));
+      broadcast();
+    },
+    [broadcast],
+  );
 
   const loadDemo = useCallback(async () => {
     const base = profileRef.current ?? { ...DEFAULT_PROFILE, createdAt: nowISO() };
@@ -204,36 +359,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     profileRef.current = nextProfile;
     setProfile(nextProfile);
     setLogs(demo.logs);
-  }, []);
+    broadcast();
+  }, [broadcast]);
 
   const clearAll = useCallback(async () => {
     await db.clearAll();
     profileRef.current = null;
     setProfile(null);
     setLogs([]);
-  }, []);
+    setSavedMeals([]);
+    setFoods(await db.listFoods());
+    broadcast();
+  }, [broadcast]);
 
-  const importBackup = useCallback(async (backup: unknown) => {
-    const data = backup as { app?: string; logs?: unknown[]; foods?: unknown[]; profile?: Profile };
-    if (!data || data.app !== 'vitalis') throw new Error('Arquivo de backup inválido: identidade do app não confere.');
-    if (data.profile && (!data.profile.id || typeof data.profile.weightKg !== 'number')) {
-      throw new Error('Perfil inválido no backup.');
-    }
-    await db.importBackup({
-      app: 'vitalis',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      profile: data.profile ?? null,
-      logs: (data.logs ?? []) as LogEntry[],
-      foods: (data.foods ?? []) as Food[],
-    });
-    const dataAfter = await loadAll();
-    profileRef.current = dataAfter.profile;
-    setProfile(dataAfter.profile);
-    setLogs(dataAfter.logs);
-    setFoods(dataAfter.foods);
-    return { logs: dataAfter.logs.length, foods: dataAfter.foods.length };
-  }, []);
+  const importBackup = useCallback(
+    async (backup: unknown) => {
+      const { backup: data, skipped } = validateBackup(backup);
+      await db.importBackup(data);
+      applyData(await loadAll());
+      broadcast();
+      return { logs: data.logs.length, foods: data.foods.length, skipped };
+    },
+    [applyData, broadcast],
+  );
 
   useEffect(() => {
     if (profile?.onboarded) void db.requestPersistence();
@@ -261,6 +409,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       profile,
       logs,
       foods,
+      savedMeals,
       goals,
       today,
       storageMode: db.fallback ? 'memory' : 'indexeddb',
@@ -271,9 +420,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addGlucose,
         addWeight,
         addInsulin,
+        addExercise,
+        updateLog,
         deleteLog,
+        restoreLog,
         addCustomFood,
+        updateFood,
+        deleteFood,
         toggleFavorite,
+        saveMealTemplate,
+        deleteMealTemplate,
         loadDemo,
         clearAll,
         importBackup,
@@ -281,7 +437,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTheme,
       },
     }),
-    [ready, error, profile, logs, foods, goals, today, saveProfile, addMeal, addWater, addGlucose, addWeight, addInsulin, deleteLog, addCustomFood, toggleFavorite, loadDemo, clearAll, importBackup, refresh, setTheme],
+    [ready, error, profile, logs, foods, savedMeals, goals, today, saveProfile, addMeal, addWater, addGlucose, addWeight, addInsulin, addExercise, updateLog, deleteLog, restoreLog, addCustomFood, updateFood, deleteFood, toggleFavorite, saveMealTemplate, deleteMealTemplate, loadDemo, clearAll, importBackup, refresh, setTheme],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
