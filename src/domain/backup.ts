@@ -42,6 +42,9 @@ function validLog(value: unknown): value is LogEntry {
     case 'insulin':
       return isNum(value.units) && value.units > 0 && value.units <= 100 &&
         ['rapida', 'basal'].includes(String(value.insulinType));
+    case 'hypo':
+      return isNum(value.mgdl) && value.mgdl >= 20 && value.mgdl <= 600 &&
+        isNum(value.treatmentGrams) && value.treatmentGrams >= 0 && value.treatmentGrams <= 200;
     case 'exercise':
       return isStr(value.activity) && isNum(value.minutes) && value.minutes > 0 && value.minutes <= 1440 &&
         isNum(value.kcal) && value.kcal >= 0 && value.kcal <= 5000;
@@ -185,6 +188,8 @@ export function logsToCsv(logs: LogEntry[]): string {
       rows.push([...base, 'Peso', '', '', '', '', '', '', '', '', '', '', log.kg, '', '', '']);
     } else if (log.kind === 'insulin') {
       rows.push([...base, log.insulinType === 'basal' ? 'Insulina basal' : 'Insulina rápida', '', '', '', '', '', '', '', '', '', '', '', log.units, '', '']);
+    } else if (log.kind === 'hypo') {
+      rows.push([...base, `Hipoglicemia tratada com ${log.treatmentGrams} g de carboidrato rápido`, '', '', '', '', '', '', '', '', log.mgdl, log.resolvedMgdl ? `após: ${log.resolvedMgdl}` : '', '', '', '', '']);
     } else if (log.kind === 'exercise') {
       rows.push([...base, log.activity, '', '', '', '', '', '', '', '', '', '', '', '', log.minutes, log.kcal]);
     }
