@@ -1,11 +1,12 @@
 import type { Food, Nutrition100, Portion } from './types';
+import { TACO_ROWS } from './taco-foods';
 
 type Row = [name: string, category: string, kcal: number, carbs: number, protein: number, fat: number, fiber: number, portions?: Portion[]];
 
 const P = (label: string, grams: number): Portion => ({ label, grams });
 const COLHER = (g: number) => P('1 colher de sopa', g);
 
-/** Valores de referência aproximados por 100 g / 100 ml (base TACO/USDA). */
+/** Alimentos curados com porções caseiras. Valores por 100 g / 100 ml (referências TACO/USDA). */
 const ROWS: Row[] = [
   // Cereais, grãos e tubérculos
   ['Arroz branco cozido', 'Cereais', 128, 28.1, 2.5, 0.2, 1.6, [P('1 escumadeira', 80), P('1 prato raso', 150), COLHER(25)]],
@@ -142,7 +143,9 @@ const slug = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-export const SEED_FOODS: Food[] = ROWS.map((row) => {
+const FAVORITES = ['Arroz branco cozido', 'Feijão carioca cozido', 'Frango grelhado (peito)', 'Ovo cozido', 'Banana prata', 'Pão francês', 'Café sem açúcar'];
+
+const CURATED: Food[] = ROWS.map((row) => {
   const [name, category, kcal, carbs, protein, fat, fiber, portions] = row;
   const per100: Nutrition100 = { kcal, carbs, protein, fat, fiber };
   return {
@@ -151,11 +154,31 @@ export const SEED_FOODS: Food[] = ROWS.map((row) => {
     category,
     per100,
     portions: portions && portions.length ? portions : [{ label: '1 porção (100 g)', grams: 100 }],
-    favorite: ['Arroz branco cozido', 'Feijão carioca cozido', 'Frango grelhado (peito)', 'Ovo cozido', 'Banana prata', 'Pão francês', 'Café sem açúcar'].includes(name),
+    favorite: FAVORITES.includes(name),
   };
 });
+
+/**
+ * Base TACO completa (NEPA/UNICAMP, 4ª ed. 2011 — ver taco-foods.ts).
+ * Os curados acima têm prioridade quando o nome coincide, porque trazem
+ * porções caseiras; os demais alimentos da tabela entram com porção de 100 g
+ * e sódio da tabela original.
+ */
+const curatedSlugs = new Set(CURATED.map((food) => slug(food.name)));
+const TACO_FOODS: Food[] = TACO_ROWS.filter(([name]) => !curatedSlugs.has(slug(name))).map(
+  ([name, category, kcal, carbs, protein, fat, fiber, sodium]) => ({
+    id: `seed-${slug(name)}`,
+    name,
+    category,
+    per100: { kcal, carbs, protein, fat, fiber, ...(sodium > 0 ? { sodium } : {}) },
+    portions: [{ label: '1 porção (100 g)', grams: 100 }],
+    favorite: false,
+  }),
+);
+
+export const SEED_FOODS: Food[] = [...CURATED, ...TACO_FOODS];
 
 export const FOOD_CATEGORIES = ['Todos', 'Recentes', 'Frequentes', 'Favoritos', 'Cereais', 'Frutas', 'Vegetais', 'Proteínas', 'Laticínios', 'Bebidas', 'Preparados', 'Meus alimentos'];
 
 /** Suba este número ao alterar a base: usuários existentes recebem a atualização sem perder favoritos/personalizados. */
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
