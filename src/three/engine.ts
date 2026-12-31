@@ -42,11 +42,13 @@ export function disposeObject(root: THREE.Object3D): void {
  * Cria renderer/câmera/loop com resize, pausa fora da tela,
  * respeito a movimento reduzido e descarte completo.
  */
-export function useThreeScene<P>(setup: Setup<P>, params: P, options: { className?: string } = {}): RefObject<HTMLDivElement | null> {
+export function useThreeScene<P>(setup: Setup<P>, params: P): RefObject<HTMLDivElement | null> {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ThreeController<P> | null>(null);
   const paramsRef = useRef(params);
-  paramsRef.current = params;
+  useEffect(() => {
+    paramsRef.current = params;
+  }, [params]);
 
   useEffect(() => {
     const host = hostRef.current;
