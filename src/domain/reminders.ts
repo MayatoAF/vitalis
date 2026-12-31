@@ -48,7 +48,31 @@ export async function requestReminderPermission(): Promise<boolean> {
 }
 
 export function checkReminders(profile: Profile | null, logs: LogEntry[], now = new Date()): void {
-  if (!profile?.onboarded || !profile.reminders) return;
+  if (!profile?.onboarded) return;
+  const today0 = todayISO();
+
+  // Insulina basal: avisa a partir do horário configurado se ainda não registrou hoje
+  const basal = profile.basalReminder;
+  if (basal?.enabled && basal.time) {
+    const [bh, bm] = basal.time.split(':').map(Number);
+    const due = now.getHours() * 60 + now.getMinutes() >= (bh || 0) * 60 + (bm || 0);
+    const done = logs.some(
+      (log) => log.kind === 'insulin' && log.insulinType === 'basal' && log.date === today0,
+    );
+    if (due && !done) {
+      notify('basal', 'Insulina basal', `Horário da basal (${basal.time}). Registre quando aplicar para manter o histórico completo.`);
+    }
+  }
+
+  // Backup mensal: dados só existem no aparelho
+  if (profile.lastBackupAt) {
+    const daysSince = (now.getTime() - new Date(profile.lastBackupAt).getTime()) / 86_400_000;
+    if (daysSince >= 30) {
+      notify('backup', 'Hora do backup', 'Faz mais de um mês do último backup do Vitalis. Exporte um novo em Ajustes para não perder seu histórico.');
+    }
+  }
+
+  if (!profile.reminders) return;
   const hour = now.getHours();
   const today = todayISO();
 
