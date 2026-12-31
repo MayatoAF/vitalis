@@ -4,17 +4,22 @@ import { useToast } from '../state/ToastContext';
 import { addDays, timeLabel, todayISO } from '../domain/dates';
 import { clamp, formatMl, progressPct } from '../domain/health';
 import { waterTotal } from '../domain/selectors';
-import { WaterScene } from '../three/WaterScene';
+import { WaterScene } from '../three/LazyScenes';
 import { Icon } from '../components/Icon';
 import { Button, Card, CardHead, EmptyState, Field, ScreenHead, Sheet, Stat } from '../components/ui';
 import { WeeklyBars } from '../components/charts';
+import { EditLogSheet } from '../components/LazySheets';
+import { useDeleteLog } from '../components/useDeleteLog';
+import type { LogEntry } from '../db/types';
 
 const PRESETS = [200, 250, 300, 400, 500, 750];
 
 export function HydrationScreen() {
   const { goals, logs, actions } = useApp();
   const { toast } = useToast();
+  const deleteLog = useDeleteLog();
   const [customOpen, setCustomOpen] = useState(false);
+  const [editing, setEditing] = useState<LogEntry | null>(null);
   const [customMl, setCustomMl] = useState('350');
 
   const today = todayISO();
@@ -143,7 +148,10 @@ export function HydrationScreen() {
                   <div className="log-item__meta">{timeLabel(entry.createdAt)}</div>
                 </div>
                 <div className="log-item__value">{entry.ml} ml</div>
-                <button type="button" className="log-item__del" onClick={() => void actions.deleteLog(entry.id)} aria-label="Remover registro">
+                <button type="button" className="log-item__del" onClick={() => setEditing(entry)} aria-label="Editar registro">
+                  <Icon name="edit" />
+                </button>
+                <button type="button" className="log-item__del" onClick={() => void deleteLog(entry, 'Registro de água removido')} aria-label="Remover registro">
                   <Icon name="trash" />
                 </button>
               </div>
@@ -218,6 +226,7 @@ export function HydrationScreen() {
         </div>
         <p className="field__hint">Dica: cadastre o volume da sua garrafa para registrar em um toque.</p>
       </Sheet>
+      <EditLogSheet log={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
