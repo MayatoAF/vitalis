@@ -618,3 +618,937 @@ export const TACO_ROWS: TacoRow[] = [
   ["Pupunha cozida", "Preparados", 219, 29.6, 2.5, 12.8, 4.3, 1],
   ["Noz crua", "Preparados", 620, 18.4, 14, 59.4, 7.2, 5],
 ];
+
+/**
+ * Porções caseiras (POF/IBGE) por slug do alimento, só nos casamentos
+ * inequívocos entre POF e TACO. Os demais recebem porções usuais por
+ * categoria em foods.ts. Valores aproximados, como toda medida caseira.
+ */
+export const TACO_PORTIONS: Record<string, { label: string; grams: number }[]> = {
+  "grao-de-bico-cru": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 22
+    },
+    {
+      "label": "1 pegador",
+      "grams": 22
+    },
+    {
+      "label": "1 porção",
+      "grams": 36
+    }
+  ],
+  "inhame-cru": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 35
+    },
+    {
+      "label": "1 fatia",
+      "grams": 60
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 62
+    }
+  ],
+  "rabanete-cru": [
+    {
+      "label": "1 fatia",
+      "grams": 4
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 11
+    },
+    {
+      "label": "1 pegador",
+      "grams": 11
+    }
+  ],
+  "nabo-cru": [
+    {
+      "label": "1 porção",
+      "grams": 30
+    }
+  ],
+  "creme-de-arroz-po": [
+    {
+      "label": "1 concha",
+      "grams": 110
+    },
+    {
+      "label": "1 xícara",
+      "grams": 115
+    },
+    {
+      "label": "1 prato raso",
+      "grams": 195
+    }
+  ],
+  "creme-de-milho-po": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 33
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 67
+    },
+    {
+      "label": "1 concha",
+      "grams": 110
+    }
+  ],
+  "pinhao-cozido": [
+    {
+      "label": "1 unidade",
+      "grams": 4
+    }
+  ],
+  "castanha-de-caju-torrada-salgada": [
+    {
+      "label": "1 unidade",
+      "grams": 3
+    },
+    {
+      "label": "1 porção",
+      "grams": 10
+    },
+    {
+      "label": "1 concha",
+      "grams": 40
+    }
+  ],
+  "tucuma-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 12
+    }
+  ],
+  "noz-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 5
+    },
+    {
+      "label": "1 porção",
+      "grams": 25
+    },
+    {
+      "label": "1 punhado",
+      "grams": 40
+    }
+  ],
+  "pupunha-cozida": [
+    {
+      "label": "1 unidade",
+      "grams": 23
+    },
+    {
+      "label": "1 porção",
+      "grams": 45
+    }
+  ],
+  "chicoria-crua": [
+    {
+      "label": "1 folha",
+      "grams": 12
+    },
+    {
+      "label": "1 prato raso",
+      "grams": 24
+    },
+    {
+      "label": "1 porção",
+      "grams": 42
+    }
+  ],
+  "mostarda-folha-crua": [
+    {
+      "label": "1 folha",
+      "grams": 10
+    },
+    {
+      "label": "1 porção",
+      "grams": 42
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 45
+    }
+  ],
+  "cebolinha-crua": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 2
+    }
+  ],
+  "agriao-cru": [
+    {
+      "label": "1 folha",
+      "grams": 5
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 7
+    },
+    {
+      "label": "1 pegador",
+      "grams": 7
+    }
+  ],
+  "taioba-crua": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 20
+    },
+    {
+      "label": "1 pegador",
+      "grams": 23
+    },
+    {
+      "label": "1 porção",
+      "grams": 42
+    }
+  ],
+  "acelga-crua": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 6
+    },
+    {
+      "label": "1 pegador",
+      "grams": 6
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 10
+    }
+  ],
+  "serralha-crua": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 25
+    },
+    {
+      "label": "1 porção",
+      "grams": 67
+    }
+  ],
+  "caruru-cru": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 40
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 42
+    },
+    {
+      "label": "1 prato fundo",
+      "grams": 80
+    }
+  ],
+  "cuxa-molho": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 20
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 42
+    },
+    {
+      "label": "1 porção",
+      "grams": 42
+    }
+  ],
+  "rucula-crua": [
+    {
+      "label": "1 folha",
+      "grams": 6
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 8
+    },
+    {
+      "label": "1 pegador",
+      "grams": 8
+    }
+  ],
+  "pepino-cru": [
+    {
+      "label": "1 fatia",
+      "grams": 3
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 18
+    },
+    {
+      "label": "1 pegador",
+      "grams": 18
+    }
+  ],
+  "jilo-cru": [
+    {
+      "label": "1 fatia",
+      "grams": 13
+    },
+    {
+      "label": "1 unidade",
+      "grams": 26
+    },
+    {
+      "label": "1 porção",
+      "grams": 40
+    }
+  ],
+  "maxixe-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 25
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 40
+    },
+    {
+      "label": "1 pegador",
+      "grams": 40
+    }
+  ],
+  "quiabo-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 18
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 40
+    },
+    {
+      "label": "1 porção",
+      "grams": 52
+    }
+  ],
+  "vagem-crua": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 20
+    },
+    {
+      "label": "1 pegador",
+      "grams": 20
+    },
+    {
+      "label": "1 porção",
+      "grams": 44
+    }
+  ],
+  "cebola-crua": [
+    {
+      "label": "1 fatia",
+      "grams": 6
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 10
+    },
+    {
+      "label": "1 pegador",
+      "grams": 10
+    }
+  ],
+  "alho-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 4
+    }
+  ],
+  "alho-poro-cru": [
+    {
+      "label": "1 porção",
+      "grams": 15
+    }
+  ],
+  "abacate-cru": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 45
+    },
+    {
+      "label": "1 porção",
+      "grams": 45
+    },
+    {
+      "label": "1 fatia",
+      "grams": 90
+    }
+  ],
+  "caqui-chocolate-cru": [
+    {
+      "label": "1 fatia",
+      "grams": 28
+    },
+    {
+      "label": "1 unidade",
+      "grams": 110
+    }
+  ],
+  "melancia-crua": [
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    },
+    {
+      "label": "1 copo",
+      "grams": 100
+    },
+    {
+      "label": "1 fatia",
+      "grams": 200
+    }
+  ],
+  "melao-cru": [
+    {
+      "label": "1 fatia",
+      "grams": 90
+    },
+    {
+      "label": "1 porção",
+      "grams": 230
+    }
+  ],
+  "pinha-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 60
+    }
+  ],
+  "jaca-crua": [
+    {
+      "label": "1 copo",
+      "grams": 100
+    },
+    {
+      "label": "1 porção",
+      "grams": 132
+    }
+  ],
+  "caja-manga-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 55
+    },
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    },
+    {
+      "label": "1 copo",
+      "grams": 100
+    }
+  ],
+  "carambola-crua": [
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    },
+    {
+      "label": "1 unidade",
+      "grams": 75
+    },
+    {
+      "label": "1 copo",
+      "grams": 100
+    }
+  ],
+  "morango-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 12
+    },
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    },
+    {
+      "label": "1 porção",
+      "grams": 120
+    }
+  ],
+  "jambo-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 40
+    }
+  ],
+  "atemoia-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 227
+    }
+  ],
+  "nespera-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 27
+    }
+  ],
+  "fruta-pao-crua": [
+    {
+      "label": "1 porção",
+      "grams": 35
+    },
+    {
+      "label": "1 concha",
+      "grams": 70
+    },
+    {
+      "label": "1 fatia",
+      "grams": 70
+    }
+  ],
+  "tamarindo-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 8
+    },
+    {
+      "label": "1 porção",
+      "grams": 25
+    },
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    }
+  ],
+  "cacau-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 91
+    },
+    {
+      "label": "1 copo",
+      "grams": 100
+    }
+  ],
+  "pequi-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 4
+    }
+  ],
+  "ciriguela-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 10
+    },
+    {
+      "label": "1 porção",
+      "grams": 50
+    },
+    {
+      "label": "1 copo",
+      "grams": 100
+    }
+  ],
+  "roma-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 70
+    }
+  ],
+  "kiwi-cru": [
+    {
+      "label": "1 copo americano",
+      "grams": 63
+    },
+    {
+      "label": "1 unidade",
+      "grams": 94
+    }
+  ],
+  "abiu-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 50
+    }
+  ],
+  "jurubeba-crua": [
+    {
+      "label": "1 unidade",
+      "grams": 10
+    }
+  ],
+  "jamelao-cru": [
+    {
+      "label": "1 unidade",
+      "grams": 5
+    }
+  ],
+  "rapadura": [
+    {
+      "label": "1 porção",
+      "grams": 27
+    }
+  ],
+  "marmelada": [
+    {
+      "label": "1 porção",
+      "grams": 45
+    },
+    {
+      "label": "1 fatia",
+      "grams": 60
+    }
+  ],
+  "melado": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 15
+    },
+    {
+      "label": "1 copo americano",
+      "grams": 150
+    }
+  ],
+  "mel-de-abelha": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 15
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 30
+    },
+    {
+      "label": "1 porção",
+      "grams": 38
+    }
+  ],
+  "pe-de-moleque-amendoim": [
+    {
+      "label": "1 unidade",
+      "grams": 17
+    },
+    {
+      "label": "1 porção",
+      "grams": 40
+    }
+  ],
+  "pacoca-amendoim": [
+    {
+      "label": "1 unidade",
+      "grams": 30
+    },
+    {
+      "label": "1 porção",
+      "grams": 32
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 50
+    }
+  ],
+  "quindim": [
+    {
+      "label": "1 unidade",
+      "grams": 35
+    }
+  ],
+  "pamonha-barra-para-cozimento-pre-cozida": [
+    {
+      "label": "1 fatia",
+      "grams": 40
+    },
+    {
+      "label": "1 unidade",
+      "grams": 160
+    }
+  ],
+  "coentro-folhas-desidratadas": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 8
+    }
+  ],
+  "maionese-tradicional-com-ovos": [
+    {
+      "label": "1 porção",
+      "grams": 4
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 27
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 50
+    }
+  ],
+  "caranguejo-cozido": [
+    {
+      "label": "1 unidade",
+      "grams": 20
+    },
+    {
+      "label": "1 porção",
+      "grams": 45
+    }
+  ],
+  "feijoada": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 35
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 70
+    },
+    {
+      "label": "1 porção",
+      "grams": 120
+    }
+  ],
+  "creme-de-leite": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 15
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 30
+    },
+    {
+      "label": "1 copo americano",
+      "grams": 150
+    }
+  ],
+  "chantilly-spray-com-gordura-vegetal": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 25
+    },
+    {
+      "label": "1 porção",
+      "grams": 30
+    }
+  ],
+  "bebida-lactea-pessego": [
+    {
+      "label": "1 copo americano",
+      "grams": 150
+    },
+    {
+      "label": "1 copo",
+      "grams": 240
+    }
+  ],
+  "mortadela": [
+    {
+      "label": "1 fatia",
+      "grams": 15
+    },
+    {
+      "label": "1 porção",
+      "grams": 62
+    }
+  ],
+  "salame": [
+    {
+      "label": "1 fatia",
+      "grams": 20
+    },
+    {
+      "label": "1 porção",
+      "grams": 62
+    }
+  ],
+  "apresuntado": [
+    {
+      "label": "1 fatia",
+      "grams": 15
+    }
+  ],
+  "cerveja-pilsen-2": [
+    {
+      "label": "1 copo americano",
+      "grams": 150
+    },
+    {
+      "label": "1 copo",
+      "grams": 240
+    }
+  ],
+  "empada-de-frango-pre-cozida": [
+    {
+      "label": "1 unidade",
+      "grams": 55
+    },
+    {
+      "label": "1 fatia",
+      "grams": 110
+    }
+  ],
+  "acaraje": [
+    {
+      "label": "1 unidade",
+      "grams": 100
+    }
+  ],
+  "polenta-pre-cozida": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 35
+    },
+    {
+      "label": "1 pegador",
+      "grams": 35
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 60
+    }
+  ],
+  "nhoque-batata-cozido": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 30
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 70
+    },
+    {
+      "label": "1 concha",
+      "grams": 100
+    }
+  ],
+  "vatapa": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 25
+    },
+    {
+      "label": "1 porção",
+      "grams": 50
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 77
+    }
+  ],
+  "caldo-de-carne-tablete": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 20
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 40
+    },
+    {
+      "label": "1 concha",
+      "grams": 130
+    }
+  ],
+  "baiao-de-dois-arroz-e-feijao-de-corda": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 21
+    },
+    {
+      "label": "1 porção",
+      "grams": 42
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 55
+    }
+  ],
+  "salpicao-de-frango": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 25
+    },
+    {
+      "label": "1 pegador",
+      "grams": 25
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 40
+    }
+  ],
+  "omelete-de-queijo": [
+    {
+      "label": "1 fatia",
+      "grams": 10
+    },
+    {
+      "label": "1 colher de sopa",
+      "grams": 15
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 45
+    }
+  ],
+  "quibebe": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 35
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 100
+    },
+    {
+      "label": "1 concha",
+      "grams": 100
+    }
+  ],
+  "manicoba": [
+    {
+      "label": "1 colher de servir",
+      "grams": 70
+    },
+    {
+      "label": "1 concha",
+      "grams": 225
+    }
+  ],
+  "vaca-atolada": [
+    {
+      "label": "1 colher de servir",
+      "grams": 40
+    },
+    {
+      "label": "1 concha",
+      "grams": 130
+    },
+    {
+      "label": "1 prato fundo",
+      "grams": 520
+    }
+  ],
+  "arroz-carreteiro": [
+    {
+      "label": "1 colher de sopa",
+      "grams": 30
+    },
+    {
+      "label": "1 colher de servir",
+      "grams": 60
+    },
+    {
+      "label": "1 escumadeira",
+      "grams": 60
+    }
+  ]
+};
