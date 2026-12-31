@@ -301,6 +301,23 @@ const ICONS = {
       <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
     </>
   ),
+  barcode: (
+    <>
+      <path d="M4 5v14M8 5v14M11 5v14M15 5v14M17.5 5v14M20 5v14" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M4 8h3l2-2.5h6L17 8h3a1.5 1.5 0 0 1 1.5 1.5V19A1.5 1.5 0 0 1 20 20.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8z" />
+      <circle cx="12" cy="14" r="3.5" />
+    </>
+  ),
+  fileText: (
+    <>
+      <path d="M7 3h7l4 4v14a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 21V4.5A1.5 1.5 0 0 1 7 3z" />
+      <path d="M14 3v4h4M9.5 12h5M9.5 16h5" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;
