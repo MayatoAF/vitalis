@@ -34,3 +34,5 @@ export const AddGlucoseSheet = lazySheet(() => import('./AddSheets').then((m) =>
 export const AddWeightSheet = lazySheet(() => import('./AddSheets').then((m) => ({ default: m.AddWeightSheet })));
 export const AddExerciseSheet = lazySheet(() => import('./AddSheets').then((m) => ({ default: m.AddExerciseSheet })));
 export const EditLogSheet = lazySheet(() => import('./AddSheets').then((m) => ({ default: m.EditLogSheet })));
+export const HypoSheet = lazySheet(() => import('./AddSheets').then((m) => ({ default: m.HypoSheet })));
+export const ReportSheet = lazySheet(() => import('./ReportSheet').then((m) => ({ default: m.ReportSheet })));
