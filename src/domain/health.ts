@@ -1,4 +1,4 @@
-import { ACTIVITY_LABELS, type Goals, type Profile, type Totals } from '../db/types';
+import { ACTIVITY_LABELS, type Goals, type InsulinLog, type LogEntry, type Profile, type Totals } from '../db/types';
 import { ageFromBirth } from './dates';
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -85,15 +85,17 @@ export function idealWeightRange(heightCm: number): [number, number] {
   return [Math.round(18.5 * m * m * 10) / 10, Math.round(24.9 * m * m * 10) / 10];
 }
 
-export const emptyTotals = (): Totals => ({ kcal: 0, carbs: 0, protein: 0, fat: 0, fiber: 0 });
+export const emptyTotals = (): Totals => ({ kcal: 0, carbs: 0, protein: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 });
 
-export function addTotals(a: Totals, b: Totals): Totals {
+export function addTotals(a: Totals, b: Partial<Totals>): Totals {
   return {
-    kcal: a.kcal + b.kcal,
-    carbs: a.carbs + b.carbs,
-    protein: a.protein + b.protein,
-    fat: a.fat + b.fat,
-    fiber: a.fiber + b.fiber,
+    kcal: a.kcal + (b.kcal ?? 0),
+    carbs: a.carbs + (b.carbs ?? 0),
+    protein: a.protein + (b.protein ?? 0),
+    fat: a.fat + (b.fat ?? 0),
+    fiber: a.fiber + (b.fiber ?? 0),
+    sugar: a.sugar + (b.sugar ?? 0),
+    sodium: a.sodium + (b.sodium ?? 0),
   };
 }
 
@@ -182,6 +184,9 @@ export interface BolusResult {
   warning?: string;
 }
 
+/** Tetos de sanidade: acima disso, quase certamente é erro de digitação. */
+export const BOLUS_LIMITS = { maxCarbs: 300, minGlucose: 20, maxGlucose: 600, maxDose: 40 };
+
 export function bolusSuggestion(input: {
   carbs: number;
   icr: number;
@@ -189,22 +194,77 @@ export function bolusSuggestion(input: {
   currentGlucose: number;
   targetGlucose: number;
   iob?: number;
+  doseStep?: number;
 }): BolusResult {
   const iob = Math.max(0, input.iob ?? 0);
+  const invalid = (warning: string): BolusResult => ({ carbUnits: 0, correctionUnits: 0, iobUnits: iob, total: 0, valid: false, warning });
   if (!input.icr || input.icr <= 0) {
-    return { carbUnits: 0, correctionUnits: 0, iobUnits: iob, total: 0, valid: false, warning: 'Informe a relação carbo/insulina nas configurações.' };
+    return invalid('Informe a relação carbo/insulina nas configurações.');
+  }
+  if (!Number.isFinite(input.carbs) || input.carbs < 0 || input.carbs > BOLUS_LIMITS.maxCarbs) {
+    return invalid(`Carboidratos fora da faixa plausível (0–${BOLUS_LIMITS.maxCarbs} g). Confira o valor digitado.`);
+  }
+  if (input.currentGlucose > 0 && (input.currentGlucose < BOLUS_LIMITS.minGlucose || input.currentGlucose > BOLUS_LIMITS.maxGlucose)) {
+    return invalid(`Glicemia fora da faixa plausível (${BOLUS_LIMITS.minGlucose}–${BOLUS_LIMITS.maxGlucose} mg/dL). Confira o valor digitado.`);
   }
   const carbUnits = Math.max(0, input.carbs) / input.icr;
   const correction = input.isf > 0 && input.currentGlucose > 0 ? (input.currentGlucose - input.targetGlucose) / input.isf : 0;
   const raw = Math.max(0, carbUnits + correction - iob);
+  if (raw > BOLUS_LIMITS.maxDose) {
+    return invalid(`Dose calculada acima de ${BOLUS_LIMITS.maxDose} U — confira carboidratos, glicemia e parâmetros antes de continuar.`);
+  }
+  const step = input.doseStep && input.doseStep > 0 ? input.doseStep : 0.5;
   return {
     carbUnits,
     correctionUnits: correction,
     iobUnits: iob,
-    total: Math.round(raw * 2) / 2,
+    total: Math.round(raw / step) * step,
     valid: true,
     warning: input.currentGlucose > 0 && input.currentGlucose < 70 ? 'Glicemia abaixo de 70 mg/dL: trate a hipoglicemia antes de aplicar insulina.' : undefined,
   };
+}
+
+/**
+ * Insulina ativa estimada (IOB) a partir das doses rápidas registradas.
+ * Modelo simples de decaimento quadrático ao longo do tempo de ação (DIA):
+ * fração restante = (1 - t/DIA)². É uma estimativa, não uma medição.
+ */
+export function insulinOnBoard(logs: LogEntry[], now = new Date(), actionHours = 4): { units: number; lastDoseAt: string | null; minutesSinceLast: number | null } {
+  const diaMs = Math.max(1, actionHours) * 3_600_000;
+  let units = 0;
+  let last: InsulinLog | null = null;
+  for (const log of logs) {
+    if (log.kind !== 'insulin' || log.insulinType !== 'rapida') continue;
+    const elapsed = now.getTime() - new Date(log.createdAt).getTime();
+    if (elapsed < 0 || elapsed >= diaMs) continue;
+    const fraction = (1 - elapsed / diaMs) ** 2;
+    units += log.units * fraction;
+    if (!last || log.createdAt > last.createdAt) last = log;
+  }
+  return {
+    units: Math.round(units * 100) / 100,
+    lastDoseAt: last?.createdAt ?? null,
+    minutesSinceLast: last ? Math.round((now.getTime() - new Date(last.createdAt).getTime()) / 60_000) : null,
+  };
+}
+
+export const EXERCISE_ACTIVITIES: { id: string; label: string; met: number }[] = [
+  { id: 'caminhada', label: 'Caminhada leve', met: 3.5 },
+  { id: 'caminhada-rapida', label: 'Caminhada rápida', met: 5 },
+  { id: 'corrida', label: 'Corrida', met: 9.8 },
+  { id: 'ciclismo', label: 'Ciclismo', met: 7.5 },
+  { id: 'musculacao', label: 'Musculação', met: 5 },
+  { id: 'natacao', label: 'Natação', met: 8 },
+  { id: 'futebol', label: 'Futebol', met: 7 },
+  { id: 'yoga', label: 'Yoga / alongamento', met: 2.5 },
+  { id: 'danca', label: 'Dança', met: 6 },
+  { id: 'outro', label: 'Outro', met: 5 },
+];
+
+/** Gasto estimado: kcal = MET × peso(kg) × horas. */
+export function exerciseKcal(activityId: string, weightKg: number, minutes: number): number {
+  const met = EXERCISE_ACTIVITIES.find((item) => item.id === activityId)?.met ?? 5;
+  return Math.round(met * Math.max(0, weightKg) * (Math.max(0, minutes) / 60));
 }
 
 export function streakDays(datesWithLogs: string[], today: string): number {
