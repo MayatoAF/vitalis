@@ -24,6 +24,7 @@ function item(name: string, grams: number): MealItem | null {
   const factor = grams / 100;
   const round1 = (value: number) => Math.round(value * 10) / 10;
   return {
+    foodId: food.id,
     name: food.name,
     grams,
     kcal: Math.round(food.per100.kcal * factor),
@@ -170,6 +171,16 @@ export function buildDemoData(profile: Profile, days = 21): DemoResult {
     if (diabetes === 'tipo1') {
       const createdAt = at(22, 0);
       if (createdAt) push({ kind: 'insulin', date, units: 12 + Math.floor(rand() * 4), insulinType: 'basal', createdAt });
+      const bolusAt = at(12, 35);
+      if (bolusAt) push({ kind: 'insulin', date, units: 4 + Math.floor(rand() * 3), insulinType: 'rapida', createdAt: bolusAt });
+    }
+
+    if (offset % 2 === 1) {
+      const createdAt = at(18, 10);
+      if (createdAt) {
+        const minutes = 25 + Math.floor(rand() * 25);
+        push({ kind: 'exercise', date, activity: 'Caminhada rápida', minutes, kcal: Math.round(5 * profile.weightKg * (minutes / 60)), createdAt });
+      }
     }
   }
 
