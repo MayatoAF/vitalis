@@ -15,12 +15,12 @@ PWA de cuidado diário para acompanhar **calorias, hidratação, carboidratos e 
 | Área | Recursos |
 | --- | --- |
 | **Hoje** | Resumo do dia com orbe 3D reativo, metas, atalhos de registro e linha do tempo |
-| **Nutrição** | Diário por refeição, base com 100+ alimentos brasileiros, porções, macros, fibras, gráfico semanal e alimentos personalizados |
+| **Nutrição** | Diário por refeição, base com 112 alimentos brasileiros (busca sem acento, recentes e frequentes), repetir refeição de ontem, refeições salvas, porções, macros, fibras, açúcar/sódio, gráfico semanal, alimentos personalizados editáveis e exercício no balanço calórico |
 | **Hidratação** | Copo 3D com nível animado, atalhos (200–750 ml), volume personalizado, média de 7 dias e histórico |
-| **Carboidratos** | Total por refeição, estimativa de bolus por refeição e calculadora com relação carbo/insulina e fator de sensibilidade |
-| **Glicemia** | Curva 3D das leituras, tempo na meta, GMI, variabilidade (CV), médias por contexto e histórico |
+| **Carboidratos** | Total por refeição, estimativa de bolus por refeição e calculadora com relação carbo/insulina, fator de sensibilidade, insulina ativa estimada das doses registradas, tetos de sanidade e confirmação antes de registrar a dose |
+| **Glicemia** | Curva 3D das leituras, leituras na meta, GMI (só com 14+ leituras em 14 dias), variabilidade (CV), médias por contexto e histórico editável |
 | **Progresso** | Peso e IMC com escala visual, **faixa de peso ideal (IMC 18,5–24,9)** e distância até ela, tendência de 30 dias, resumo semanal, sequência e conquistas |
-| **Ajustes** | Perfil, metas automáticas ou manuais, parâmetros clínicos, tema claro/escuro, backup/importação, CSV e dados de demonstração |
+| **Ajustes** | Perfil, metas automáticas ou manuais, parâmetros clínicos confirmados, lembretes locais (água, glicemia pós-refeição, pesagem), modo sem 3D, tema claro/escuro, backup/importação validado, CSV e dados de demonstração |
 
 ### Metas calculadas
 
@@ -28,7 +28,7 @@ PWA de cuidado diário para acompanhar **calorias, hidratação, carboidratos e 
 - **Macros:** proteína por kg, gordura e carboidratos distribuídos sobre a meta calórica (todos ajustáveis).
 - **Água:** 35 ml por kg, com limites de segurança.
 - **Glicemia:** tempo na meta, GMI (3,31 + 0,02392 × média) e coeficiente de variação.
-- **Bolus:** `(carboidratos ÷ ICR) + (glicemia atual − alvo) ÷ ISF − insulina ativa`, arredondado a 0,5 U.
+- **Bolus:** `(carboidratos ÷ ICR) + (glicemia atual − alvo) ÷ ISF − insulina ativa`, arredondado ao incremento configurado (0,5 U caneta, 0,05/0,1 U bomba). Insulina ativa é estimada das doses rápidas registradas com decaimento quadrático no tempo de ação configurado; glicemia pré-preenchida só vale com até 30 min; valores fora da faixa plausível são recusados.
 
 > ⚕️ **Aviso:** o Vitalis é educativo e organiza registros. Não diagnostica, não prescreve e não substitui acompanhamento médico ou nutricional. Metas e doses devem ser definidas pela sua equipe de saúde.
 
@@ -106,6 +106,8 @@ pnpm build:esbuild
 
 ```bash
 pnpm typecheck    # TypeScript estrito
+pnpm lint         # ESLint (React Hooks incluído)
+pnpm test         # testes unitários do domínio (Vitest)
 pnpm verify       # E2E via Chrome DevTools Protocol
 pnpm audit:mobile # capturas e métricas em 390, 360 e paisagem
 ```
@@ -123,7 +125,7 @@ src/
   screens/      Hoje, Nutrição, Hidratação, Carboidratos, Glicemia, Progresso, Ajustes, Onboarding
   state/        contexto global, toasts, roteamento por hash
   three/        motor compartilhado e cenas
-  styles/       design system (dark/light, responsivo)
+  styles/       design system (base, components, screens, responsive)
 pwa/            template do service worker e plugin do Vite
 scripts/        servidor estático, ícones, build alternativo, verificação
 public/         manifest, ícones, favicon
@@ -132,10 +134,19 @@ public/         manifest, ícones, favicon
 ## Dados e privacidade
 
 - Tudo fica no aparelho; exporte um JSON em **Ajustes → Dados e privacidade** para backup.
-- Importação faz *merge* por `id`, então backups podem ser restaurados sem duplicar.
+- Importação valida cada registro antes de gravar (malformados são descartados e contados) e faz *merge* por `id`, então backups podem ser restaurados sem duplicar. Backups v1 e v2 são aceitos.
 - CSV pronto para planilhas (separador `;`, BOM UTF-8).
 - Ao limpar os dados do navegador, o banco local é apagado — mantenha backups.
 - O app solicita armazenamento persistente ao concluir o onboarding.
+
+## Novidades da v1.1
+
+- **Bolus mais seguro:** insulina ativa automática, glicemia com idade, tetos de sanidade, confirmação de dose, trava de hipoglicemia e parâmetros que precisam ser confirmados como sendo do plano do usuário.
+- **Registros editáveis e retroativos** (data/hora em todos os lançamentos), exclusão com desfazer.
+- **Alimentos:** busca sem acento, recentes/frequentes, repetir ontem, refeições salvas, personalizados editáveis com açúcar/sódio, base atualizável sem perder favoritos.
+- **Exercício** no balanço calórico e **lembretes locais** opt-in.
+- **Performance:** telas, folhas e cenas 3D sob demanda; modo sem 3D.
+- **Qualidade:** testes unitários do domínio, ESLint e CI com typecheck + lint + testes antes do deploy.
 
 ## Licença
 
