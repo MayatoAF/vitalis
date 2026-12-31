@@ -100,3 +100,30 @@ export function makeId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+export function minutesSince(isoDateTime: string, now = new Date()): number {
+  return Math.round((now.getTime() - new Date(isoDateTime).getTime()) / 60_000);
+}
+
+export function ageLabel(isoDateTime: string, now = new Date()): string {
+  const minutes = minutesSince(isoDateTime, now);
+  if (minutes < 1) return 'agora';
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'há 1 dia' : `há ${days} dias`;
+}
+
+/** Converte data+hora locais (inputs date/time) no par usado pelos registros. */
+export function whenFromInputs(date: string, time: string): { date: string; createdAt: string } {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = (time || '12:00').split(':').map(Number);
+  const local = new Date(y, (m ?? 1) - 1, d ?? 1, hh ?? 12, mm ?? 0, 0, 0);
+  return { date: toISODate(local), createdAt: local.toISOString() };
+}
+
+export function timeInputValue(isoDateTime: string): string {
+  const date = new Date(isoDateTime);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
