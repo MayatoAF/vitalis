@@ -1,12 +1,14 @@
-import { SEED_FOODS } from './foods';
-import type { Backup, Food, LogEntry, Profile } from './types';
+import { SEED_FOODS, SEED_VERSION } from './foods';
+import { BACKUP_VERSION } from '../domain/backup-version';
+import type { Backup, Food, LogEntry, Profile, SavedMeal } from './types';
 
 const DB_NAME = 'vitalis-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const S_PROFILE = 'profile';
 const S_LOGS = 'logs';
 const S_FOODS = 'foods';
 const S_META = 'meta';
+const S_SAVED = 'savedMeals';
 
 type MetaValue = string | number | boolean | null;
 
@@ -34,6 +36,7 @@ class VitalisDatabase {
     profile: new Map<string, Profile>(),
     logs: new Map<string, LogEntry>(),
     foods: new Map<string, Food>(),
+    savedMeals: new Map<string, SavedMeal>(),
     meta: new Map<string, MetaValue>(),
   };
   fallback = false;
@@ -75,15 +78,19 @@ class VitalisDatabase {
           for (const food of SEED_FOODS) foods.put(food);
         }
         if (!db.objectStoreNames.contains(S_META)) db.createObjectStore(S_META);
+        if (!db.objectStoreNames.contains(S_SAVED)) db.createObjectStore(S_SAVED, { keyPath: 'id' });
       };
 
       request.onsuccess = () => {
         this.db = request.result;
         this.db.onversionchange = () => {
+          // Outra aba atualizou o banco: recarrega para reabrir na versão nova
+          // em vez de seguir operando sobre um banco fechado.
           this.db?.close();
           this.db = null;
+          window.location.reload();
         };
-        finish();
+        void this.syncSeeds().then(finish, finish);
       };
 
       request.onerror = () => {
@@ -111,8 +118,35 @@ class VitalisDatabase {
     this.fallback = true;
     this.lastError = reason;
     for (const food of SEED_FOODS) this.memory.foods.set(food.id, food);
-    // eslint-disable-next-line no-console
     console.warn('[Vitalis] IndexedDB indisponível, usando memória:', reason);
+  }
+
+  /**
+   * Atualiza a base de alimentos em quem já usa o app: grava a seed nova
+   * preservando favoritos (casados por nome) e alimentos personalizados,
+   * e remove itens de seed que saíram da base.
+   */
+  private async syncSeeds(): Promise<void> {
+    if (!this.db) return;
+    try {
+      const current = await promisify<number | undefined>(this.store(S_META, 'readonly').get('seedVersion'));
+      if ((current ?? 0) >= SEED_VERSION) return;
+      const existing = await promisify<Food[]>(this.store(S_FOODS, 'readonly').getAll());
+      const favoriteNames = new Set(existing.filter((food) => food.favorite).map((food) => food.name));
+      const seedIds = new Set(SEED_FOODS.map((food) => food.id));
+      const tx = this.db.transaction([S_FOODS, S_META], 'readwrite');
+      const store = tx.objectStore(S_FOODS);
+      for (const food of existing) {
+        if (!food.custom && !seedIds.has(food.id)) store.delete(food.id);
+      }
+      for (const food of SEED_FOODS) {
+        store.put({ ...food, favorite: favoriteNames.has(food.name) || food.favorite });
+      }
+      tx.objectStore(S_META).put(SEED_VERSION, 'seedVersion');
+      await txDone(tx);
+    } catch {
+      /* seed antiga continua utilizável */
+    }
   }
 
   private store(name: string, mode: IDBTransactionMode): IDBObjectStore {
@@ -256,15 +290,45 @@ class VitalisDatabase {
     await txDone(tx);
   }
 
+  async listSavedMeals(): Promise<SavedMeal[]> {
+    await this.open();
+    if (!this.db) return [...this.memory.savedMeals.values()];
+    const meals = await promisify<SavedMeal[]>(this.store(S_SAVED, 'readonly').getAll());
+    return meals.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+
+  async putSavedMeal(meal: SavedMeal): Promise<void> {
+    await this.open();
+    if (!this.db) {
+      this.memory.savedMeals.set(meal.id, meal);
+      return;
+    }
+    const tx = this.db.transaction(S_SAVED, 'readwrite');
+    tx.objectStore(S_SAVED).put(meal);
+    await txDone(tx);
+  }
+
+  async deleteSavedMeal(id: string): Promise<void> {
+    await this.open();
+    if (!this.db) {
+      this.memory.savedMeals.delete(id);
+      return;
+    }
+    const tx = this.db.transaction(S_SAVED, 'readwrite');
+    tx.objectStore(S_SAVED).delete(id);
+    await txDone(tx);
+  }
+
   async exportAll(): Promise<Backup> {
-    const [profile, logs, foods] = await Promise.all([this.getProfile(), this.listLogs(), this.listFoods()]);
+    const [profile, logs, foods, savedMeals] = await Promise.all([this.getProfile(), this.listLogs(), this.listFoods(), this.listSavedMeals()]);
     return {
       app: 'vitalis',
-      version: DB_VERSION,
+      version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
       profile,
       logs,
       foods: foods.filter((food) => food.custom),
+      savedMeals,
     };
   }
 
@@ -273,6 +337,7 @@ class VitalisDatabase {
     if (backup.profile) await this.saveProfile(backup.profile);
     await this.putLogs(backup.logs ?? []);
     for (const food of backup.foods ?? []) await this.putFood({ ...food, custom: true });
+    for (const meal of backup.savedMeals ?? []) await this.putSavedMeal(meal);
   }
 
   async clearAll(): Promise<void> {
@@ -280,11 +345,20 @@ class VitalisDatabase {
     this.memory.profile.clear();
     this.memory.logs.clear();
     this.memory.meta.clear();
+    this.memory.savedMeals.clear();
+    this.memory.foods.clear();
+    for (const food of SEED_FOODS) this.memory.foods.set(food.id, food);
     if (!this.db) return;
-    const tx = this.db.transaction([S_PROFILE, S_LOGS, S_META], 'readwrite');
+    const tx = this.db.transaction([S_PROFILE, S_LOGS, S_META, S_FOODS, S_SAVED], 'readwrite');
     tx.objectStore(S_PROFILE).clear();
     tx.objectStore(S_LOGS).clear();
     tx.objectStore(S_META).clear();
+    tx.objectStore(S_SAVED).clear();
+    // Alimentos personalizados também saem; a base volta ao estado de fábrica.
+    const foods = tx.objectStore(S_FOODS);
+    foods.clear();
+    for (const food of SEED_FOODS) foods.put(food);
+    tx.objectStore(S_META).put(SEED_VERSION, 'seedVersion');
     await txDone(tx);
   }
 
