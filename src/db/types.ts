@@ -5,7 +5,7 @@ export type MealType = 'cafe' | 'almoco' | 'jantar' | 'lanche' | 'ceia';
 export type GlucoseContext = 'jejum' | 'pre' | 'pos' | 'dormir' | 'aleatorio';
 export type DiabetesType = 'tipo1' | 'tipo2' | 'prediabetes' | 'gestacional' | 'nenhum';
 export type ThemePref = 'dark' | 'light' | 'auto';
-export type LogKind = 'meal' | 'water' | 'glucose' | 'weight' | 'insulin';
+export type LogKind = 'meal' | 'water' | 'glucose' | 'weight' | 'insulin' | 'exercise';
 
 export interface Profile {
   id: 'me';
@@ -34,6 +34,14 @@ export interface Profile {
   /** Glicemia alvo para correção */
   targetGlucose: number;
   theme: ThemePref;
+  /** Parâmetros de bolus conferidos com a equipe de saúde (libera o registro de dose) */
+  bolusParamsConfirmed?: boolean;
+  /** Tempo de ação da insulina rápida, em horas (para estimar insulina ativa) */
+  insulinActionHours?: number;
+  /** Incremento da dose: 0.5 (caneta) ou 0.05/0.1 (bomba) */
+  doseStep?: number;
+  reminders?: { water: boolean; glucose: boolean; weight: boolean };
+  disable3d?: boolean;
   onboarded: boolean;
   createdAt: string;
   updatedAt: string;
@@ -45,6 +53,10 @@ export interface Nutrition100 {
   protein: number;
   fat: number;
   fiber: number;
+  /** Açúcares (g) — opcional, nem toda base informa */
+  sugar?: number;
+  /** Sódio (mg) — opcional */
+  sodium?: number;
 }
 
 export interface Portion {
@@ -63,6 +75,7 @@ export interface Food {
 }
 
 export interface MealItem {
+  foodId?: string;
   name: string;
   grams: number;
   kcal: number;
@@ -70,6 +83,8 @@ export interface MealItem {
   protein: number;
   fat: number;
   fiber: number;
+  sugar?: number;
+  sodium?: number;
 }
 
 interface LogBase {
@@ -110,7 +125,28 @@ export interface InsulinLog extends LogBase {
   insulinType: 'rapida' | 'basal';
 }
 
-export type LogEntry = MealLog | WaterLog | GlucoseLog | WeightLog | InsulinLog;
+export interface ExerciseLog extends LogBase {
+  kind: 'exercise';
+  activity: string;
+  minutes: number;
+  kcal: number;
+}
+
+export type LogEntry = MealLog | WaterLog | GlucoseLog | WeightLog | InsulinLog | ExerciseLog;
+
+export interface SavedMeal {
+  id: string;
+  name: string;
+  mealType: MealType;
+  items: MealItem[];
+  createdAt: string;
+}
+
+/** Momento de um registro (permite lançar/editar em outro dia e hora) */
+export interface LogWhen {
+  date: string;
+  createdAt: string;
+}
 
 export interface Totals {
   kcal: number;
@@ -118,6 +154,8 @@ export interface Totals {
   protein: number;
   fat: number;
   fiber: number;
+  sugar: number;
+  sodium: number;
 }
 
 export interface Goals {
@@ -138,6 +176,7 @@ export interface Backup {
   profile: Profile | null;
   logs: LogEntry[];
   foods: Food[];
+  savedMeals?: SavedMeal[];
 }
 
 export const MEAL_TYPES: { id: MealType; label: string; icon: string; hint: string }[] = [
@@ -186,6 +225,11 @@ export const DEFAULT_PROFILE: Profile = {
   icr: 10,
   isf: 50,
   targetGlucose: 110,
+  bolusParamsConfirmed: false,
+  insulinActionHours: 4,
+  doseStep: 0.5,
+  reminders: { water: false, glucose: false, weight: false },
+  disable3d: false,
   theme: 'dark',
   onboarded: false,
   createdAt: '',
