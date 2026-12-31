@@ -101,7 +101,6 @@ const ROWS: Row[] = [
   ['Pizza de muçarela', 'Preparados', 266, 33.0, 11.0, 10.0, 2.0, [P('1 fatia', 100)]],
   ['Hambúrguer artesanal', 'Preparados', 250, 20.0, 15.0, 12.0, 1.5, [P('1 unidade', 150)]],
   ['Coxinha', 'Preparados', 290, 30.0, 10.0, 14.0, 1.5, [P('1 unidade', 80)]],
-  ['Pão de queijo (unidade)', 'Preparados', 330, 34.0, 8.0, 18.0, 1.0, [P('1 unidade', 20)]],
   ['Sushi (niguiri)', 'Preparados', 150, 28.0, 5.0, 1.5, 0.5, [P('1 unidade', 30)]],
   ['Sanduíche natural de frango', 'Preparados', 210, 26.0, 12.0, 6.0, 2.0, [P('1 unidade', 130)]],
   ['Salada de frutas', 'Preparados', 60, 14.0, 0.8, 0.3, 1.8, [P('1 tigela', 200)]],
@@ -118,13 +117,36 @@ const ROWS: Row[] = [
   ['Salada Caesar com frango', 'Preparados', 180, 6.0, 14.0, 11.0, 2.0, [P('1 prato', 250)]],
   ['Sopa de legumes com frango', 'Preparados', 45, 5.0, 4.2, 1.1, 1.2, [P('1 prato fundo', 300)]],
   ['Azeite de oliva', 'Preparados', 884, 0.0, 0.0, 100.0, 0.0, [P('1 fio', 8), COLHER(13)]],
+  ['Arroz com feijão (prato feito)', 'Preparados', 140, 22.0, 5.5, 3.0, 3.5, [P('1 prato', 300)]],
+  ['Frango desfiado', 'Proteínas', 165, 0.0, 31.0, 4.0, 0.0, [P('1 xícara', 120)]],
+  ['Carne moída refogada', 'Proteínas', 240, 0.0, 26.0, 14.0, 0.0, [COLHER(30), P('1 concha', 100)]],
+  ['Grão-de-bico cozido', 'Cereais', 164, 27.4, 8.9, 2.6, 7.6, [P('1 concha', 90)]],
+  ['Quinoa cozida', 'Cereais', 120, 21.3, 4.4, 1.9, 2.8, [P('1 escumadeira', 80)]],
+  ['Milho verde cozido', 'Vegetais', 98, 21.0, 3.2, 1.5, 2.4, [P('1 espiga', 100)]],
+  ['Abóbora cabotiá cozida', 'Vegetais', 48, 10.8, 1.4, 0.2, 2.5, [P('1 fatia', 100)]],
+  ['Goiaba', 'Frutas', 54, 13.0, 1.1, 0.4, 5.4, [P('1 unidade', 140)]],
+  ['Melão', 'Frutas', 29, 7.5, 0.7, 0.1, 0.3, [P('1 fatia', 150)]],
+  ['Iogurte natural desnatado', 'Laticínios', 42, 5.5, 4.1, 0.2, 0.0, [P('1 pote', 170)]],
+  ['Ricota fresca', 'Laticínios', 140, 3.8, 12.6, 8.1, 0.0, [P('1 fatia', 30)]],
+  ['Suco de maracujá sem açúcar', 'Bebidas', 12, 2.8, 0.4, 0.1, 0.2, [P('1 copo', 200)]],
+  ['Pão integral com ovo mexido', 'Preparados', 220, 24.0, 11.0, 8.5, 3.0, [P('1 unidade', 110)]],
+  ['Escondidinho de frango', 'Preparados', 170, 18.0, 12.0, 5.5, 1.5, [P('1 porção', 200)]],
+  ['Feijoada leve', 'Preparados', 150, 14.0, 9.0, 6.5, 4.5, [P('1 concha', 150)]],
 ];
 
-export const SEED_FOODS: Food[] = ROWS.map((row, index) => {
+const slug = (name: string): string =>
+  name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+export const SEED_FOODS: Food[] = ROWS.map((row) => {
   const [name, category, kcal, carbs, protein, fat, fiber, portions] = row;
   const per100: Nutrition100 = { kcal, carbs, protein, fat, fiber };
   return {
-    id: `seed-${String(index + 1).padStart(3, '0')}`,
+    id: `seed-${slug(name)}`,
     name,
     category,
     per100,
@@ -133,4 +155,7 @@ export const SEED_FOODS: Food[] = ROWS.map((row, index) => {
   };
 });
 
-export const FOOD_CATEGORIES = ['Todos', 'Favoritos', 'Cereais', 'Frutas', 'Vegetais', 'Proteínas', 'Laticínios', 'Bebidas', 'Preparados'];
+export const FOOD_CATEGORIES = ['Todos', 'Recentes', 'Frequentes', 'Favoritos', 'Cereais', 'Frutas', 'Vegetais', 'Proteínas', 'Laticínios', 'Bebidas', 'Preparados', 'Meus alimentos'];
+
+/** Suba este número ao alterar a base: usuários existentes recebem a atualização sem perder favoritos/personalizados. */
+export const SEED_VERSION = 2;
