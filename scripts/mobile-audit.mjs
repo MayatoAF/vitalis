@@ -24,6 +24,7 @@ const chrome = spawn(
   CHROME,
   [
     '--headless=new',
+    '--no-sandbox',
     `--remote-debugging-port=${PORT}`,
     `--user-data-dir=${PROFILE}`,
     '--no-first-run',
@@ -62,7 +63,8 @@ class CDP {
         const entry = this.pending.get(message.id);
         if (!entry) return;
         this.pending.delete(message.id);
-        message.error ? entry.reject(new Error(message.error.message)) : entry.resolve(message.result);
+        if (message.error) entry.reject(new Error(message.error.message));
+        else entry.resolve(message.result);
       } else {
         for (const handler of this.events.get(message.method) ?? []) handler(message.params);
       }
