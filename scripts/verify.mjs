@@ -27,6 +27,7 @@ const chrome = spawn(
   CHROME,
   [
     '--headless=new',
+    '--no-sandbox',
     `--remote-debugging-port=${DEBUG_PORT}`,
     `--user-data-dir=${PROFILE_DIR}`,
     '--no-first-run',
@@ -387,7 +388,7 @@ const main = async () => {
       })`,
       true,
     );
-    let swInfo = {};
+    let swInfo;
     try {
       swInfo = JSON.parse(swState);
     } catch {
@@ -401,7 +402,7 @@ const main = async () => {
     // 7.1 Instalabilidade (Android/Chrome)
     const secureContext = await evaluate('window.isSecureContext');
     check('Contexto seguro (HTTPS)', secureContext === true, `isSecureContext=${secureContext}`);
-    let manifestData = {};
+    let manifestData;
     try {
       const manifest = await cdp.send('Page.getAppManifest');
       manifestData = JSON.parse(manifest.data || '{}');
