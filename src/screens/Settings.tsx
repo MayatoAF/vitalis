@@ -6,7 +6,7 @@ import { ACTIVITY_LABELS, DEFAULT_PROFILE, type ActivityLevel, type DiabetesType
 import { calcGoals, calcMetabolic, formatDecimal, idealWeightRange } from '../domain/health';
 import { downloadBackup, downloadCsv, parseBackupText } from '../domain/backup';
 import { Icon } from '../components/Icon';
-import { Button, Card, CardHead, Field, ScreenHead, Segmented } from '../components/ui';
+import { Button, Card, CardHead, Field, NumberInput, ScreenHead, Segmented } from '../components/ui';
 import { navigate } from '../state/useHashRoute';
 import { db } from '../db/db';
 import { requestReminderPermission } from '../domain/reminders';
@@ -146,14 +146,14 @@ export function SettingsScreen() {
             </div>
             <div className="field-row">
               <Field label="Altura (cm)" htmlFor="set-height">
-                <input id="set-height" className="input" type="number" inputMode="numeric" value={draft.heightCm} onChange={(event) => set('heightCm', Number(event.target.value))} />
+                <NumberInput id="set-height" value={draft.heightCm} onChange={(value) => set('heightCm', value)} />
               </Field>
               <Field
                 label="Peso atual (kg)"
                 htmlFor="set-weight"
                 hint={draft.heightCm >= 120 ? `faixa saudável: ${formatDecimal(ideal[0])}–${formatDecimal(ideal[1])} kg` : 'informe a altura para calcular a faixa'}
               >
-                <input id="set-weight" className="input" type="number" inputMode="decimal" step="0.1" value={draft.weightKg} onChange={(event) => set('weightKg', Number(event.target.value))} />
+                <NumberInput id="set-weight" decimal value={draft.weightKg} onChange={(value) => set('weightKg', value)} />
               </Field>
             </div>
             <Field label="Nível de atividade" htmlFor="set-activity" hint={ACTIVITY_LABELS[draft.activity].hint}>
@@ -268,22 +268,22 @@ export function SettingsScreen() {
         <CardHead title="Metas" icon="target" sub="Deixe em 0 para usar o valor automático" />
         <div className="grid-3" style={{ gap: 14 }}>
           <Field label="Calorias (kcal)" htmlFor="goal-kcal" hint={`automático: ${auto.kcal}`}>
-            <input id="goal-kcal" className="input" type="number" inputMode="numeric" value={draft.calorieGoal} onChange={(event) => set('calorieGoal', Number(event.target.value))} />
+            <NumberInput id="goal-kcal" value={draft.calorieGoal} onChange={(value) => set('calorieGoal', value)} />
           </Field>
           <Field label="Água (ml)" htmlFor="goal-water" hint={`automático: ${auto.waterMl} ml`}>
-            <input id="goal-water" className="input" type="number" inputMode="numeric" value={draft.waterGoalMl} onChange={(event) => set('waterGoalMl', Number(event.target.value))} />
+            <NumberInput id="goal-water" value={draft.waterGoalMl} onChange={(value) => set('waterGoalMl', value)} />
           </Field>
           <Field label="Fibras (g)" htmlFor="goal-fiber" hint={`automático: ${auto.fiber} g`}>
-            <input id="goal-fiber" className="input" type="number" inputMode="numeric" value={draft.fiberGoalG} onChange={(event) => set('fiberGoalG', Number(event.target.value))} />
+            <NumberInput id="goal-fiber" value={draft.fiberGoalG} onChange={(value) => set('fiberGoalG', value)} />
           </Field>
           <Field label="Carboidratos (g)" htmlFor="goal-carbs" hint={`automático: ${auto.carbs} g`}>
-            <input id="goal-carbs" className="input" type="number" inputMode="numeric" value={draft.carbGoalG} onChange={(event) => set('carbGoalG', Number(event.target.value))} />
+            <NumberInput id="goal-carbs" value={draft.carbGoalG} onChange={(value) => set('carbGoalG', value)} />
           </Field>
           <Field label="Proteínas (g)" htmlFor="goal-protein" hint={`automático: ${auto.protein} g`}>
-            <input id="goal-protein" className="input" type="number" inputMode="numeric" value={draft.proteinGoalG} onChange={(event) => set('proteinGoalG', Number(event.target.value))} />
+            <NumberInput id="goal-protein" value={draft.proteinGoalG} onChange={(value) => set('proteinGoalG', value)} />
           </Field>
           <Field label="Gorduras (g)" htmlFor="goal-fat" hint={`automático: ${auto.fat} g`}>
-            <input id="goal-fat" className="input" type="number" inputMode="numeric" value={draft.fatGoalG} onChange={(event) => set('fatGoalG', Number(event.target.value))} />
+            <NumberInput id="goal-fat" value={draft.fatGoalG} onChange={(value) => set('fatGoalG', value)} />
           </Field>
         </div>
         <div className="row tiny muted" style={{ marginTop: 12, gap: 6 }}>
@@ -304,32 +304,22 @@ export function SettingsScreen() {
             </select>
           </Field>
           <Field label="Glicemia alvo mínima" htmlFor="set-low" hint="mg/dL">
-            <input id="set-low" className="input" type="number" inputMode="numeric" value={draft.glucoseLow} onChange={(event) => set('glucoseLow', Number(event.target.value))} />
+            <NumberInput id="set-low" value={draft.glucoseLow} onChange={(value) => set('glucoseLow', value)} />
           </Field>
           <Field label="Glicemia alvo máxima" htmlFor="set-high" hint="mg/dL">
-            <input id="set-high" className="input" type="number" inputMode="numeric" value={draft.glucoseHigh} onChange={(event) => set('glucoseHigh', Number(event.target.value))} />
+            <NumberInput id="set-high" value={draft.glucoseHigh} onChange={(value) => set('glucoseHigh', value)} />
           </Field>
           <Field label="Relação carbo/insulina" htmlFor="set-icr" hint="1 U cobre quantos g">
-            <input id="set-icr" className="input" type="number" inputMode="decimal" value={draft.icr} onChange={(event) => { set('icr', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
+            <NumberInput id="set-icr" decimal value={draft.icr} onChange={(value) => { set('icr', value); set('bolusParamsConfirmed', false); }} />
           </Field>
           <Field label="Fator de sensibilidade" htmlFor="set-isf" hint="1 U baixa quantos mg/dL">
-            <input id="set-isf" className="input" type="number" inputMode="decimal" value={draft.isf} onChange={(event) => { set('isf', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
+            <NumberInput id="set-isf" decimal value={draft.isf} onChange={(value) => { set('isf', value); set('bolusParamsConfirmed', false); }} />
           </Field>
           <Field label="Glicemia alvo de correção" htmlFor="set-target" hint="mg/dL">
-            <input id="set-target" className="input" type="number" inputMode="numeric" value={draft.targetGlucose} onChange={(event) => { set('targetGlucose', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
+            <NumberInput id="set-target" value={draft.targetGlucose} onChange={(value) => { set('targetGlucose', value); set('bolusParamsConfirmed', false); }} />
           </Field>
           <Field label="Tempo de ação da insulina rápida" htmlFor="set-dia" hint="horas (estimativa de insulina ativa)">
-            <input
-              id="set-dia"
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.5"
-              min={2}
-              max={8}
-              value={draft.insulinActionHours ?? 4}
-              onChange={(event) => set('insulinActionHours', Number(event.target.value))}
-            />
+<NumberInput id="set-dia" decimal value={draft.insulinActionHours ?? 4} onChange={(value) => set('insulinActionHours', value)} />
           </Field>
           <Field label="Incremento da dose" htmlFor="set-step" hint="0,5 caneta · 0,05/0,1 bomba">
             <select
