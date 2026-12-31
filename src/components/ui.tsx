@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
 
@@ -89,6 +89,68 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
       {children}
       {hint ? <span className="field__hint">{hint}</span> : null}
     </div>
+  );
+}
+
+/* ----------------------------- number input ---------------------------- */
+
+/**
+ * Campo numérico que pode ficar vazio enquanto a pessoa digita.
+ * Com `value={numero}` + `Number('')`, apagar o campo virava 0 e o zero
+ * não saía. Aqui o texto é estado local; vazio/incompleto vale 0 para
+ * quem consome, e ao sair do campo o texto normaliza.
+ */
+export function NumberInput({
+  id,
+  value,
+  onChange,
+  decimal = false,
+  className = 'input',
+  placeholder,
+  ariaLabel,
+}: {
+  id?: string;
+  value: number;
+  onChange: (value: number) => void;
+  decimal?: boolean;
+  className?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  const [text, setText] = useState(() => (value === 0 ? '' : String(value)));
+  const focused = useRef(false);
+
+  // sincroniza quando o valor muda por fora (reset, carregar perfil etc.),
+  // sem atropelar o que está sendo digitado
+  useEffect(() => {
+    if (!focused.current) setText(value === 0 ? '' : String(value));
+  }, [value]);
+
+  return (
+    <input
+      id={id}
+      className={className}
+      type="text"
+      inputMode={decimal ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      placeholder={placeholder ?? '0'}
+      aria-label={ariaLabel}
+      value={text}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(event) => {
+        const raw = event.target.value;
+        if (raw !== '' && !(decimal ? /^\d*[.,]?\d*$/ : /^\d*$/).test(raw)) return;
+        setText(raw);
+        const parsed = Number(raw.replace(',', '.'));
+        onChange(Number.isFinite(parsed) ? parsed : 0);
+      }}
+      onBlur={() => {
+        focused.current = false;
+        setText(value === 0 ? '' : String(value));
+      }}
+    />
   );
 }
 
