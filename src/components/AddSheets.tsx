@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
 import { FOOD_CATEGORIES } from '../db/foods';
-import { MEAL_TYPES, type Food, type GlucoseContext, type MealItem, type MealType } from '../db/types';
+import { MEAL_TYPES, type Food, type GlucoseContext, type LogEntry, type LogWhen, type MealItem, type MealType } from '../db/types';
 import { GLUCOSE_CONTEXTS } from '../db/types';
-import { calcBMI, bmiCategory, clamp, formatDecimal, glucoseStatus, idealWeightRange } from '../domain/health';
-import { makeId, todayISO } from '../domain/dates';
+import { EXERCISE_ACTIVITIES, calcBMI, bmiCategory, clamp, exerciseKcal, formatDecimal, glucoseStatus, idealWeightRange } from '../domain/health';
+import { addDays, makeId, timeInputValue, todayISO, whenFromInputs } from '../domain/dates';
+import { matchesQuery } from '../domain/text';
+import { frequentFoods, recentFoods } from '../domain/selectors';
 import { Button, Field, Segmented, Sheet } from './ui';
 import { Icon, type IconName } from './Icon';
 
@@ -21,6 +23,7 @@ const scale = (food: Food, grams: number): MealItem => {
   const factor = grams / 100;
   const round1 = (value: number) => Math.round(value * 10) / 10;
   return {
+    foodId: food.id,
     name: food.name,
     grams,
     kcal: Math.round(food.per100.kcal * factor),
@@ -28,8 +31,27 @@ const scale = (food: Food, grams: number): MealItem => {
     protein: round1(food.per100.protein * factor),
     fat: round1(food.per100.fat * factor),
     fiber: round1(food.per100.fiber * factor),
+    sugar: food.per100.sugar != null ? round1(food.per100.sugar * factor) : undefined,
+    sodium: food.per100.sodium != null ? Math.round(food.per100.sodium * factor) : undefined,
   };
 };
+
+function WhenFields({ date, time, setDate, setTime, idPrefix }: {
+  date: string; time: string; setDate: (v: string) => void; setTime: (v: string) => void; idPrefix: string;
+}) {
+  return (
+    <div className="field-row">
+      <Field label="Data" htmlFor={`${idPrefix}-date`}>
+        <input id={`${idPrefix}-date`} className="input" type="date" max={todayISO()} value={date} onChange={(event) => setDate(event.target.value)} />
+      </Field>
+      <Field label="Hora" htmlFor={`${idPrefix}-time`}>
+        <input id={`${idPrefix}-time`} className="input" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+      </Field>
+    </div>
+  );
+}
+
+const nowTime = () => timeInputValue(new Date().toISOString());
 
 export function AddMealSheet({
   open,
@@ -40,9 +62,9 @@ export function AddMealSheet({
   open: boolean;
   onClose: () => void;
   initialType?: MealType;
-  onAdd: (mealType: MealType, items: MealItem[], note?: string) => Promise<void>;
+  onAdd: (mealType: MealType, items: MealItem[], note?: string, when?: LogWhen) => Promise<void>;
 }) {
-  const { foods, actions } = useApp();
+  const { foods, logs, savedMeals, actions } = useApp();
   const { toast } = useToast();
   const [mealType, setMealType] = useState<MealType>(initialType);
   const [query, setQuery] = useState('');
@@ -51,29 +73,30 @@ export function AddMealSheet({
   const [mode, setMode] = useState<'buscar' | 'novo'>('buscar');
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
+  const [date, setDate] = useState(todayISO());
+  const [time, setTime] = useState(nowTime());
+  const [savedName, setSavedName] = useState('');
+  const [editingFood, setEditingFood] = useState<Food | null>(null);
 
-  const [custom, setCustom] = useState({ name: '', grams: 100, kcal: '', carbs: '', protein: '', fat: '', fiber: '', save: true });
+  const [custom, setCustom] = useState({ name: '', grams: 100, kcal: '', carbs: '', protein: '', fat: '', fiber: '', sugar: '', sodium: '', save: true });
 
-  useEffect(() => {
-    if (!open) return;
-    setMealType(initialType);
-    setQuery('');
-    setCategory('Todos');
-    setCart([]);
-    setMode('buscar');
-    setNote('');
-    setCustom({ name: '', grams: 100, kcal: '', carbs: '', protein: '', fat: '', fiber: '', save: true });
-  }, [open, initialType]);
 
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    return foods.filter((food) => {
-      const matchesQuery = !normalized || food.name.toLowerCase().includes(normalized);
-      const matchesCategory =
-        category === 'Todos' ? true : category === 'Favoritos' ? Boolean(food.favorite) : food.category === category;
-      return matchesQuery && matchesCategory;
-    });
-  }, [foods, query, category]);
+    const base =
+      category === 'Recentes'
+        ? recentFoods(logs, foods, 30)
+        : category === 'Frequentes'
+          ? frequentFoods(logs, foods, 30)
+          : foods.filter((food) =>
+              category === 'Todos' ? true : category === 'Favoritos' ? Boolean(food.favorite) : food.category === category,
+            );
+    return base.filter((food) => matchesQuery(food.name, query));
+  }, [foods, logs, query, category]);
+
+  const yesterdayMeal = useMemo(() => {
+    const yesterday = addDays(todayISO(), -1);
+    return logs.filter((log) => log.kind === 'meal' && log.date === yesterday && log.mealType === mealType);
+  }, [logs, mealType]);
 
   const decimal = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
@@ -114,6 +137,7 @@ export function AddMealSheet({
         mealType,
         cart.map((line) => scale(line.food, line.grams)),
         note.trim() || undefined,
+        whenFromInputs(date, time),
       );
       toast('Refeição registrada', 'success');
       onClose();
@@ -132,7 +156,7 @@ export function AddMealSheet({
       return;
     }
     const food: Food = {
-      id: `custom-${makeId()}`,
+      id: editingFood?.id ?? `custom-${makeId()}`,
       name,
       category: 'Meus alimentos',
       per100: {
@@ -141,17 +165,68 @@ export function AddMealSheet({
         protein: Number(custom.protein) || 0,
         fat: Number(custom.fat) || 0,
         fiber: Number(custom.fiber) || 0,
+        sugar: custom.sugar === '' ? undefined : Number(custom.sugar) || 0,
+        sodium: custom.sodium === '' ? undefined : Number(custom.sodium) || 0,
       },
       portions: [{ label: `1 porção (${grams} g)`, grams }],
       custom: true,
+      favorite: editingFood?.favorite,
     };
-    if (custom.save) {
+    if (editingFood) {
+      await actions.updateFood(food);
+      toast('Alimento atualizado', 'success');
+    } else if (custom.save) {
       await actions.addCustomFood(food);
       toast('Alimento salvo na sua base', 'success');
     }
-    setCart((prev) => [...prev, { key: `${food.id}-${Date.now()}`, food, grams }]);
+    setCart((prev) => [...prev.filter((line) => line.food.id !== food.id), { key: `${food.id}-${Date.now()}`, food, grams }]);
     setMode('buscar');
-    setCustom({ name: '', grams: 100, kcal: '', carbs: '', protein: '', fat: '', fiber: '', save: true });
+    setEditingFood(null);
+    setCustom({ name: '', grams: 100, kcal: '', carbs: '', protein: '', fat: '', fiber: '', sugar: '', sodium: '', save: true });
+  };
+
+  const startEditFood = (food: Food) => {
+    setEditingFood(food);
+    setCustom({
+      name: food.name,
+      grams: food.portions[0]?.grams ?? 100,
+      kcal: String(food.per100.kcal),
+      carbs: String(food.per100.carbs),
+      protein: String(food.per100.protein),
+      fat: String(food.per100.fat),
+      fiber: String(food.per100.fiber),
+      sugar: food.per100.sugar != null ? String(food.per100.sugar) : '',
+      sodium: food.per100.sodium != null ? String(food.per100.sodium) : '',
+      save: true,
+    });
+    setMode('novo');
+  };
+
+  const loadItemsIntoCart = (items: MealItem[]) => {
+    const lines: CartLine[] = [];
+    for (const item of items) {
+      const food =
+        foods.find((candidate) => candidate.id === item.foodId) ??
+        foods.find((candidate) => candidate.name === item.name) ??
+        ({
+          id: item.foodId ?? `custom-${makeId()}`,
+          name: item.name,
+          category: 'Meus alimentos',
+          per100: {
+            kcal: item.grams ? (item.kcal / item.grams) * 100 : 0,
+            carbs: item.grams ? (item.carbs / item.grams) * 100 : 0,
+            protein: item.grams ? (item.protein / item.grams) * 100 : 0,
+            fat: item.grams ? (item.fat / item.grams) * 100 : 0,
+            fiber: item.grams ? (item.fiber / item.grams) * 100 : 0,
+            sugar: item.sugar != null && item.grams ? (item.sugar / item.grams) * 100 : undefined,
+            sodium: item.sodium != null && item.grams ? (item.sodium / item.grams) * 100 : undefined,
+          },
+          portions: [{ label: `1 porção (${item.grams} g)`, grams: item.grams }],
+          custom: true,
+        } satisfies Food);
+      lines.push({ key: `${food.id}-${Date.now()}-${lines.length}`, food, grams: item.grams });
+    }
+    setCart(lines);
   };
 
   return (
@@ -182,6 +257,35 @@ export function AddMealSheet({
 
       {mode === 'buscar' ? (
         <>
+          {yesterdayMeal.length || savedMeals.length ? (
+            <div className="stack" style={{ gap: 8 }}>
+              {yesterdayMeal.length ? (
+                <Button
+                  variant="soft"
+                  icon="undo"
+                  block
+                  onClick={() => loadItemsIntoCart(yesterdayMeal.flatMap((meal) => (meal.kind === 'meal' ? meal.items : [])))}
+                >
+                  Repetir {MEAL_TYPES.find((type) => type.id === mealType)?.label.toLowerCase()} de ontem
+                </Button>
+              ) : null}
+              {savedMeals.map((meal) => (
+                <div className="row" key={meal.id} style={{ gap: 6 }}>
+                  <Button variant="soft" icon="book" block onClick={() => { setMealType(meal.mealType); loadItemsIntoCart(meal.items); }}>
+                    {meal.name}
+                  </Button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Excluir refeição salva ${meal.name}`}
+                    onClick={() => void actions.deleteMealTemplate(meal.id)}
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div className="search-box">
             <Icon name="search" />
             <input
@@ -215,20 +319,40 @@ export function AddMealSheet({
           <div className="food-list">
             {filtered.length ? (
               filtered.map((food) => (
-                <button type="button" className="food-row" key={food.id} onClick={() => addFood(food)}>
-                  <span className={`log-item__icon${food.favorite ? ' log-item__icon--mint' : ''}`} style={{ width: 34, height: 34 }}>
-                    <Icon name="bowl" size={16} />
-                  </span>
-                  <span className="food-row__body">
-                    <span className="food-row__name">{food.name}</span>
-                    <span className="food-row__meta">
-                      {food.per100.kcal} kcal · {decimal(food.per100.carbs)} g carb · {decimal(food.per100.protein)} g prot
+                <div className="food-row-wrap" key={food.id}>
+                  <button type="button" className="food-row" onClick={() => addFood(food)}>
+                    <span className={`log-item__icon${food.favorite ? ' log-item__icon--mint' : ''}`} style={{ width: 34, height: 34 }}>
+                      <Icon name="bowl" size={16} />
                     </span>
-                  </span>
-                  <span className="food-row__add" aria-hidden="true">
-                    <Icon name="plus" />
-                  </span>
-                </button>
+                    <span className="food-row__body">
+                      <span className="food-row__name">{food.name}</span>
+                      <span className="food-row__meta">
+                        {food.per100.kcal} kcal · {decimal(food.per100.carbs)} g carb · {decimal(food.per100.protein)} g prot
+                        {food.custom ? ' · meu alimento' : ''}
+                      </span>
+                    </span>
+                    <span className="food-row__add" aria-hidden="true">
+                      <Icon name="plus" />
+                    </span>
+                  </button>
+                  {food.custom ? (
+                    <span className="food-row__tools">
+                      <button type="button" className="icon-btn" aria-label={`Editar ${food.name}`} onClick={() => startEditFood(food)}>
+                        <Icon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Excluir ${food.name}`}
+                        onClick={() => {
+                          if (window.confirm(`Excluir "${food.name}" da sua base?`)) void actions.deleteFood(food.id);
+                        }}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
               ))
             ) : (
               <p className="empty" style={{ padding: '22px 8px' }}>
@@ -319,6 +443,28 @@ export function AddMealSheet({
               />
             </Field>
           </div>
+          <div className="field-row">
+            <Field label="Açúcares (g, opcional)" htmlFor="custom-sugar">
+              <input
+                id="custom-sugar"
+                className="input"
+                type="number"
+                inputMode="decimal"
+                value={custom.sugar}
+                onChange={(event) => setCustom({ ...custom, sugar: event.target.value })}
+              />
+            </Field>
+            <Field label="Sódio (mg, opcional)" htmlFor="custom-sodium">
+              <input
+                id="custom-sodium"
+                className="input"
+                type="number"
+                inputMode="numeric"
+                value={custom.sodium}
+                onChange={(event) => setCustom({ ...custom, sodium: event.target.value })}
+              />
+            </Field>
+          </div>
           <label className="row" style={{ fontSize: '.82rem', color: 'var(--text-soft)' }}>
             <input
               type="checkbox"
@@ -333,7 +479,7 @@ export function AddMealSheet({
               Voltar
             </Button>
             <Button variant="primary" icon="plus" onClick={() => void addCustomFood()} block>
-              Adicionar à refeição
+              {editingFood ? 'Salvar e adicionar' : 'Adicionar à refeição'}
             </Button>
           </div>
         </div>
@@ -381,6 +527,33 @@ export function AddMealSheet({
           <Field label="Observação (opcional)" htmlFor="meal-note">
             <input id="meal-note" className="input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ex.: almoço fora de casa" />
           </Field>
+          <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="meal" />
+          <div className="field-row">
+            <Field label="Salvar como refeição frequente" htmlFor="meal-saved-name">
+              <input
+                id="meal-saved-name"
+                className="input"
+                value={savedName}
+                onChange={(event) => setSavedName(event.target.value)}
+                placeholder="Ex.: Meu almoço de sempre"
+              />
+            </Field>
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <Button
+                variant="soft"
+                icon="book"
+                block
+                disabled={!savedName.trim()}
+                onClick={() => {
+                  void actions.saveMealTemplate(savedName, mealType, cart.map((line) => scale(line.food, line.grams)));
+                  toast('Refeição salva para reusar', 'success');
+                  setSavedName('');
+                }}
+              >
+                Salvar refeição
+              </Button>
+            </div>
+          </div>
         </div>
       ) : null}
     </Sheet>
@@ -396,7 +569,7 @@ export function AddGlucoseSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  onAdd: (mgdl: number, context: GlucoseContext, note?: string) => Promise<void>;
+  onAdd: (mgdl: number, context: GlucoseContext, note?: string, when?: LogWhen) => Promise<void>;
 }) {
   const { profile } = useApp();
   const { toast } = useToast();
@@ -404,13 +577,9 @@ export function AddGlucoseSheet({
   const [context, setContext] = useState<GlucoseContext>('jejum');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [date, setDate] = useState(todayISO());
+  const [time, setTime] = useState(nowTime());
 
-  useEffect(() => {
-    if (!open) return;
-    setValue('110');
-    setContext('jejum');
-    setNote('');
-  }, [open]);
 
   const numeric = Number(value);
   const status = numeric > 0 ? glucoseStatus(numeric, profile?.glucoseLow ?? 70, profile?.glucoseHigh ?? 180) : null;
@@ -422,7 +591,7 @@ export function AddGlucoseSheet({
     }
     setSaving(true);
     try {
-      await onAdd(numeric, context, note.trim() || undefined);
+      await onAdd(numeric, context, note.trim() || undefined, whenFromInputs(date, time));
       toast('Glicemia registrada', 'success');
       onClose();
     } catch {
@@ -494,6 +663,7 @@ export function AddGlucoseSheet({
       <Field label="Observação (opcional)" htmlFor="glucose-note">
         <input id="glucose-note" className="input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ex.: após caminhada" />
       </Field>
+      <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="glucose" />
 
       <p className="disclaimer">
         <b>Importante:</b> registros ajudam a entender padrões, mas decisões de tratamento devem seguir a orientação da sua equipe de saúde.
@@ -504,21 +674,18 @@ export function AddGlucoseSheet({
 
 /* --------------------------------- peso -------------------------------- */
 
-export function AddWeightSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (kg: number) => Promise<void> }) {
+export function AddWeightSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (kg: number, when?: LogWhen) => Promise<void> }) {
   const { profile, logs } = useApp();
   const { toast } = useToast();
-  const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
+  const [date, setDate] = useState(todayISO());
+  const [time, setTime] = useState(nowTime());
 
   const lastWeight = useMemo(() => {
     const weights = logs.filter((log) => log.kind === 'weight').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return weights[0]?.kind === 'weight' ? weights[0].kg : profile?.weightKg ?? 70;
   }, [logs, profile?.weightKg]);
-
-  useEffect(() => {
-    if (!open) return;
-    setValue(String(lastWeight));
-  }, [open, lastWeight]);
+  const [value, setValue] = useState(() => String(lastWeight));
 
   const numeric = Number(value);
   const bmi = profile ? calcBMI(numeric, profile.heightCm) : 0;
@@ -531,7 +698,7 @@ export function AddWeightSheet({ open, onClose, onAdd }: { open: boolean; onClos
     }
     setSaving(true);
     try {
-      await onAdd(numeric);
+      await onAdd(numeric, whenFromInputs(date, time));
       toast('Peso registrado', 'success');
       onClose();
     } catch {
@@ -586,9 +753,293 @@ export function AddWeightSheet({ open, onClose, onAdd }: { open: boolean; onClos
           </div>
         </div>
       ) : null}
+      <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="weight" />
       <p className="field__hint">Pese-se no mesmo horário e condição para uma leitura mais consistente.</p>
     </Sheet>
   );
 }
 
 export type { IconName };
+
+/* ------------------------------- exercício ------------------------------ */
+
+export function AddExerciseSheet({
+  open,
+  onClose,
+  onAdd,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdd: (activity: string, minutes: number, kcal: number, when?: LogWhen) => Promise<void>;
+}) {
+  const { profile } = useApp();
+  const { toast } = useToast();
+  const [activity, setActivity] = useState(EXERCISE_ACTIVITIES[0].id);
+  const [minutes, setMinutes] = useState('30');
+  const [kcalOverride, setKcalOverride] = useState('');
+  const [date, setDate] = useState(todayISO());
+  const [time, setTime] = useState(nowTime());
+  const [saving, setSaving] = useState(false);
+
+
+  const estimated = exerciseKcal(activity, profile?.weightKg ?? 70, Number(minutes) || 0);
+  const kcal = kcalOverride === '' ? estimated : Number(kcalOverride) || 0;
+  const label = EXERCISE_ACTIVITIES.find((item) => item.id === activity)?.label ?? activity;
+
+  const submit = async () => {
+    const mins = Number(minutes);
+    if (!mins || mins < 1 || mins > 1440) {
+      toast('Informe a duração em minutos', 'warning');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onAdd(label, mins, kcal, whenFromInputs(date, time));
+      toast('Exercício registrado', 'success');
+      onClose();
+    } catch {
+      toast('Não foi possível salvar', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Registrar exercício"
+      subtitle="O gasto entra no balanço calórico do dia"
+      icon="dumbbell"
+      footer={
+        <>
+          <Button variant="soft" onClick={onClose} block>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={() => void submit()} disabled={saving} block>
+            {saving ? 'Salvando…' : 'Salvar exercício'}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Atividade" htmlFor="exercise-activity">
+        <select id="exercise-activity" className="select" value={activity} onChange={(event) => setActivity(event.target.value)}>
+          {EXERCISE_ACTIVITIES.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="field-row">
+        <Field label="Duração (min)" htmlFor="exercise-minutes">
+          <input
+            id="exercise-minutes"
+            className="input"
+            type="number"
+            inputMode="numeric"
+            value={minutes}
+            onChange={(event) => setMinutes(event.target.value)}
+          />
+        </Field>
+        <Field label="Gasto (kcal)" htmlFor="exercise-kcal" hint={`estimado: ${estimated} kcal`}>
+          <input
+            id="exercise-kcal"
+            className="input"
+            type="number"
+            inputMode="numeric"
+            value={kcalOverride}
+            placeholder={String(estimated)}
+            onChange={(event) => setKcalOverride(event.target.value)}
+          />
+        </Field>
+      </div>
+      <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="exercise" />
+      <p className="field__hint">Estimativa por MET × peso × tempo. Ajuste o gasto se seu relógio/app mediu outro valor.</p>
+    </Sheet>
+  );
+}
+
+/* ---------------------------- editar registro --------------------------- */
+
+export function EditLogSheet({ log, onClose }: { log: LogEntry | null; onClose: () => void }) {
+  const { actions } = useApp();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState<LogEntry | null>(() => (log ? (JSON.parse(JSON.stringify(log)) as LogEntry) : null));
+  const [date, setDate] = useState(() => log?.date ?? todayISO());
+  const [time, setTime] = useState(() => (log ? timeInputValue(log.createdAt) : nowTime()));
+  const [saving, setSaving] = useState(false);
+
+  if (!log || !draft) return null;
+
+  const set = (patch: Partial<LogEntry>) => setDraft((prev) => (prev ? ({ ...prev, ...patch } as LogEntry) : prev));
+
+  const submit = async () => {
+    const when = whenFromInputs(date, time);
+    setSaving(true);
+    try {
+      await actions.updateLog({ ...draft, date: when.date, createdAt: when.createdAt });
+      toast('Registro atualizado', 'success');
+      onClose();
+    } catch {
+      toast('Não foi possível salvar', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={Boolean(log)}
+      onClose={onClose}
+      title="Editar registro"
+      subtitle="Corrija valor, data ou hora"
+      icon="edit"
+      footer={
+        <>
+          <Button variant="soft" onClick={onClose} block>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={() => void submit()} disabled={saving} block>
+            {saving ? 'Salvando…' : 'Salvar alterações'}
+          </Button>
+        </>
+      }
+    >
+      {draft.kind === 'meal' ? (
+        <>
+          <Field label="Tipo de refeição">
+            <Segmented
+              ariaLabel="Tipo de refeição"
+              value={draft.mealType}
+              onChange={(value) => set({ mealType: value } as Partial<LogEntry>)}
+              options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label.replace('Café da manhã', 'Café').replace('Lanches', 'Lanche') }))}
+            />
+          </Field>
+          <div className="stack" style={{ gap: 8 }}>
+            {draft.items.map((item, index) => (
+              <div className="row" key={`${item.name}-${index}`} style={{ gap: 8 }}>
+                <span className="small" style={{ flex: 1, minWidth: 0 }}>
+                  {item.name}
+                  <span className="tiny muted"> · {item.kcal} kcal</span>
+                </span>
+                <input
+                  className="input"
+                  style={{ width: 92 }}
+                  type="number"
+                  inputMode="numeric"
+                  aria-label={`Gramas de ${item.name}`}
+                  value={item.grams}
+                  onChange={(event) => {
+                    const grams = Math.max(1, Number(event.target.value) || 1);
+                    const factor = item.grams ? grams / item.grams : 1;
+                    const items = draft.items.map((candidate, i) =>
+                      i === index
+                        ? {
+                            ...candidate,
+                            grams,
+                            kcal: Math.round(candidate.kcal * factor),
+                            carbs: Math.round(candidate.carbs * factor * 10) / 10,
+                            protein: Math.round(candidate.protein * factor * 10) / 10,
+                            fat: Math.round(candidate.fat * factor * 10) / 10,
+                            fiber: Math.round(candidate.fiber * factor * 10) / 10,
+                            sugar: candidate.sugar != null ? Math.round(candidate.sugar * factor * 10) / 10 : undefined,
+                            sodium: candidate.sodium != null ? Math.round(candidate.sodium * factor) : undefined,
+                          }
+                        : candidate,
+                    );
+                    set({ items } as Partial<LogEntry>);
+                  }}
+                />
+                <span className="tiny muted">g</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remover ${item.name}`}
+                  disabled={draft.items.length <= 1}
+                  onClick={() => set({ items: draft.items.filter((_, i) => i !== index) } as Partial<LogEntry>)}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      {draft.kind === 'water' ? (
+        <Field label="Volume (ml)" htmlFor="edit-water">
+          <input id="edit-water" className="input" type="number" inputMode="numeric" value={draft.ml}
+            onChange={(event) => set({ ml: Number(event.target.value) } as Partial<LogEntry>)} />
+        </Field>
+      ) : null}
+
+      {draft.kind === 'glucose' ? (
+        <>
+          <Field label="Glicemia (mg/dL)" htmlFor="edit-glucose">
+            <input id="edit-glucose" className="input" type="number" inputMode="numeric" value={draft.mgdl}
+              onChange={(event) => set({ mgdl: Number(event.target.value) } as Partial<LogEntry>)} />
+          </Field>
+          <Field label="Momento da leitura">
+            <div className="cat-row">
+              {GLUCOSE_CONTEXTS.map((item) => (
+                <button key={item.id} type="button" className={`cat-pill${draft.context === item.id ? ' is-active' : ''}`}
+                  onClick={() => set({ context: item.id } as Partial<LogEntry>)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+        </>
+      ) : null}
+
+      {draft.kind === 'weight' ? (
+        <Field label="Peso (kg)" htmlFor="edit-weight">
+          <input id="edit-weight" className="input" type="number" inputMode="decimal" step="0.1" value={draft.kg}
+            onChange={(event) => set({ kg: Number(event.target.value) } as Partial<LogEntry>)} />
+        </Field>
+      ) : null}
+
+      {draft.kind === 'insulin' ? (
+        <div className="field-row">
+          <Field label="Dose (U)" htmlFor="edit-insulin">
+            <input id="edit-insulin" className="input" type="number" inputMode="decimal" step="0.5" value={draft.units}
+              onChange={(event) => set({ units: Number(event.target.value) } as Partial<LogEntry>)} />
+          </Field>
+          <Field label="Tipo" htmlFor="edit-insulin-type">
+            <select id="edit-insulin-type" className="select" value={draft.insulinType}
+              onChange={(event) => set({ insulinType: event.target.value } as Partial<LogEntry>)}>
+              <option value="rapida">Rápida</option>
+              <option value="basal">Basal</option>
+            </select>
+          </Field>
+        </div>
+      ) : null}
+
+      {draft.kind === 'exercise' ? (
+        <>
+          <Field label="Atividade" htmlFor="edit-exercise-name">
+            <input id="edit-exercise-name" className="input" value={draft.activity}
+              onChange={(event) => set({ activity: event.target.value } as Partial<LogEntry>)} />
+          </Field>
+          <div className="field-row">
+            <Field label="Duração (min)" htmlFor="edit-exercise-min">
+              <input id="edit-exercise-min" className="input" type="number" inputMode="numeric" value={draft.minutes}
+                onChange={(event) => set({ minutes: Number(event.target.value) } as Partial<LogEntry>)} />
+            </Field>
+            <Field label="Gasto (kcal)" htmlFor="edit-exercise-kcal">
+              <input id="edit-exercise-kcal" className="input" type="number" inputMode="numeric" value={draft.kcal}
+                onChange={(event) => set({ kcal: Number(event.target.value) } as Partial<LogEntry>)} />
+            </Field>
+          </div>
+        </>
+      ) : null}
+
+      <Field label="Observação (opcional)" htmlFor="edit-note">
+        <input id="edit-note" className="input" value={draft.note ?? ''} placeholder="Sem observação"
+          onChange={(event) => set({ note: event.target.value || undefined } as Partial<LogEntry>)} />
+      </Field>
+      <WhenFields date={date} time={time} setDate={setDate} setTime={setTime} idPrefix="edit" />
+    </Sheet>
+  );
+}
