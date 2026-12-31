@@ -5,7 +5,7 @@ import { ACTIVITY_LABELS, DEFAULT_PROFILE, type ActivityLevel, type DiabetesType
 import { calcGoals, calcMetabolic, formatDecimal, idealWeightRange } from '../domain/health';
 import { OrbScene } from '../three/LazyScenes';
 import { Icon } from '../components/Icon';
-import { Button, Field, Logo } from '../components/ui';
+import { Button, Field, Logo, NumberInput } from '../components/ui';
 
 const STEPS = 4;
 
@@ -136,10 +136,10 @@ export function OnboardingScreen() {
             <div className="onboarding__body">
               <div className="field-row">
                 <Field label="Altura (cm)" htmlFor="onb-height">
-                  <input id="onb-height" className="input" type="number" inputMode="numeric" value={draft.heightCm} onChange={(event) => set('heightCm', Number(event.target.value))} />
+                  <NumberInput id="onb-height" value={draft.heightCm} onChange={(value) => set('heightCm', value)} />
                 </Field>
                 <Field label="Peso (kg)" htmlFor="onb-weight">
-                  <input id="onb-weight" className="input" type="number" inputMode="decimal" step="0.1" value={draft.weightKg} onChange={(event) => set('weightKg', Number(event.target.value))} />
+                  <NumberInput id="onb-weight" decimal value={draft.weightKg} onChange={(value) => set('weightKg', value)} />
                 </Field>
               </div>
               <Field label="Nível de atividade" htmlFor="onb-activity" hint={ACTIVITY_LABELS[draft.activity].hint}>
