@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { Button, Card, CardHead, Field, ScreenHead, Segmented } from '../components/ui';
 import { navigate } from '../state/useHashRoute';
 import { db } from '../db/db';
+import { requestReminderPermission } from '../domain/reminders';
 
 export function SettingsScreen() {
   const { profile, goals, logs, foods, storageMode, actions } = useApp();
@@ -52,7 +53,14 @@ export function SettingsScreen() {
     }
     setSaving(true);
     try {
-      await actions.saveProfile({ ...draft, name: draft.name.trim(), onboarded: true });
+      const paramsChanged =
+        profile != null && (draft.icr !== profile.icr || draft.isf !== profile.isf || draft.targetGlucose !== profile.targetGlucose);
+      await actions.saveProfile({
+        ...draft,
+        name: draft.name.trim(),
+        onboarded: true,
+        bolusParamsConfirmed: paramsChanged && !draft.bolusParamsConfirmed ? false : draft.bolusParamsConfirmed,
+      });
       toast('Configurações salvas', 'success');
     } catch {
       toast('Não foi possível salvar', 'error');
@@ -80,7 +88,10 @@ export function SettingsScreen() {
       const text = await file.text();
       const backup = parseBackupText(text);
       const result = await actions.importBackup(backup);
-      toast(`Importado: ${result.logs} registros e ${result.foods} alimentos`, 'success');
+      toast(
+        `Importado: ${result.logs} registros e ${result.foods} alimentos${result.skipped ? ` · ${result.skipped} itens inválidos ignorados` : ''}`,
+        'success',
+      );
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Falha ao importar', 'error');
     } finally {
@@ -299,14 +310,113 @@ export function SettingsScreen() {
             <input id="set-high" className="input" type="number" inputMode="numeric" value={draft.glucoseHigh} onChange={(event) => set('glucoseHigh', Number(event.target.value))} />
           </Field>
           <Field label="Relação carbo/insulina" htmlFor="set-icr" hint="1 U cobre quantos g">
-            <input id="set-icr" className="input" type="number" inputMode="decimal" value={draft.icr} onChange={(event) => set('icr', Number(event.target.value))} />
+            <input id="set-icr" className="input" type="number" inputMode="decimal" value={draft.icr} onChange={(event) => { set('icr', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
           </Field>
           <Field label="Fator de sensibilidade" htmlFor="set-isf" hint="1 U baixa quantos mg/dL">
-            <input id="set-isf" className="input" type="number" inputMode="decimal" value={draft.isf} onChange={(event) => set('isf', Number(event.target.value))} />
+            <input id="set-isf" className="input" type="number" inputMode="decimal" value={draft.isf} onChange={(event) => { set('isf', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
           </Field>
           <Field label="Glicemia alvo de correção" htmlFor="set-target" hint="mg/dL">
-            <input id="set-target" className="input" type="number" inputMode="numeric" value={draft.targetGlucose} onChange={(event) => set('targetGlucose', Number(event.target.value))} />
+            <input id="set-target" className="input" type="number" inputMode="numeric" value={draft.targetGlucose} onChange={(event) => { set('targetGlucose', Number(event.target.value)); set('bolusParamsConfirmed', false); }} />
           </Field>
+          <Field label="Tempo de ação da insulina rápida" htmlFor="set-dia" hint="horas (estimativa de insulina ativa)">
+            <input
+              id="set-dia"
+              className="input"
+              type="number"
+              inputMode="decimal"
+              step="0.5"
+              min={2}
+              max={8}
+              value={draft.insulinActionHours ?? 4}
+              onChange={(event) => set('insulinActionHours', Number(event.target.value))}
+            />
+          </Field>
+          <Field label="Incremento da dose" htmlFor="set-step" hint="0,5 caneta · 0,05/0,1 bomba">
+            <select
+              id="set-step"
+              className="select"
+              value={draft.doseStep ?? 0.5}
+              onChange={(event) => set('doseStep', Number(event.target.value))}
+            >
+              <option value={0.5}>0,5 U</option>
+              <option value={0.1}>0,1 U</option>
+              <option value={0.05}>0,05 U</option>
+              <option value={1}>1 U</option>
+            </select>
+          </Field>
+        </div>
+        <label className="row" style={{ fontSize: '.84rem', color: 'var(--text-soft)', marginTop: 14 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(draft.bolusParamsConfirmed)}
+            onChange={(event) => set('bolusParamsConfirmed', event.target.checked)}
+            style={{ width: 18, height: 18, accentColor: 'var(--mint)' }}
+          />
+          Relação, sensibilidade e alvo acima são os parâmetros do meu plano, definidos com minha equipe de saúde
+        </label>
+        <p className="field__hint" style={{ marginTop: 8 }}>
+          Sem essa confirmação, a calculadora mostra a estimativa mas não registra dose. Alterar os parâmetros pede uma nova conferência.
+        </p>
+      </Card>
+
+      <Card>
+        <CardHead title="Lembretes e desempenho" icon="bell" sub="Notificações locais, sem servidor" />
+        <div className="stack" style={{ gap: 10 }}>
+          {(
+            [
+              { key: 'water', label: 'Beber água', sub: 'Quando a hidratação estiver atrasada para o horário' },
+              { key: 'glucose', label: 'Glicemia pós-refeição', sub: 'Cerca de 2 horas depois de registrar uma refeição' },
+              { key: 'weight', label: 'Pesagem do dia', sub: 'De manhã, se ainda não pesou' },
+            ] as { key: 'water' | 'glucose' | 'weight'; label: string; sub: string }[]
+          ).map((item) => (
+            <div className="setting-row" key={item.key}>
+              <div className="setting-row__icon">
+                <Icon name="bell" />
+              </div>
+              <div className="setting-row__body">
+                <div className="setting-row__title">{item.label}</div>
+                <div className="setting-row__sub">{item.sub}</div>
+              </div>
+              <input
+                type="checkbox"
+                aria-label={item.label}
+                checked={Boolean(draft.reminders?.[item.key])}
+                style={{ width: 20, height: 20, accentColor: 'var(--mint)' }}
+                onChange={(event) => {
+                  const reminders = { water: false, glucose: false, weight: false, ...draft.reminders, [item.key]: event.target.checked };
+                  set('reminders', reminders);
+                  if (event.target.checked) {
+                    void requestReminderPermission().then((granted) => {
+                      if (!granted) toast('Permita notificações no navegador para receber lembretes', 'warning');
+                    });
+                  }
+                  void actions.saveProfile({ reminders });
+                }}
+              />
+            </div>
+          ))}
+          <div className="setting-row">
+            <div className="setting-row__icon">
+              <Icon name="sparkles" />
+            </div>
+            <div className="setting-row__body">
+              <div className="setting-row__title">Modo sem 3D</div>
+              <div className="setting-row__sub">Desliga as animações three.js (economia de bateria e aparelhos fracos)</div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Modo sem 3D"
+              checked={Boolean(draft.disable3d)}
+              style={{ width: 20, height: 20, accentColor: 'var(--mint)' }}
+              onChange={(event) => {
+                set('disable3d', event.target.checked);
+                void actions.saveProfile({ disable3d: event.target.checked });
+              }}
+            />
+          </div>
+          <p className="field__hint">
+            Lembretes disparam com o app aberto ou recém-usado — sem servidor, não há push garantido com o app fechado.
+          </p>
         </div>
       </Card>
 
@@ -425,7 +535,7 @@ export function SettingsScreen() {
           <div className="stack" style={{ gap: 10 }}>
             <div className="between">
               <span className="small muted">Versão</span>
-              <span className="small strong">1.0.0</span>
+              <span className="small strong">1.1.0</span>
             </div>
             <div className="between">
               <span className="small muted">Tecnologia</span>
