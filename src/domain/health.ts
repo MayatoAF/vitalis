@@ -1,4 +1,4 @@
-import { ACTIVITY_LABELS, type Goals, type InsulinLog, type LogEntry, type Profile, type Totals } from '../db/types';
+import { ACTIVITY_LABELS, type Goals, type InsulinLog, type LogEntry, type MealType, type Profile, type Totals } from '../db/types';
 import { ageFromBirth } from './dates';
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -303,4 +303,63 @@ export function formatG(value: number, decimals = 0): string {
 
 export function formatDecimal(value: number, digits = 1): string {
   return value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** ICR/ISF efetivos para uma refeição (específico da refeição ou geral). */
+export function bolusParamsForMeal(
+  profile: Profile,
+  meal: MealType,
+): { icr: number; isf: number; specific: boolean } {
+  const icr = profile.icrByMeal?.[meal];
+  const isf = profile.isfByMeal?.[meal];
+  return {
+    icr: icr && icr > 0 ? icr : profile.icr,
+    isf: isf && isf > 0 ? isf : profile.isf,
+    specific: Boolean((icr && icr > 0) || (isf && isf > 0)),
+  };
+}
+
+/** Média móvel simples (janela em pontos) para suavizar a série de peso. */
+export function movingAverage(values: number[], window = 7): number[] {
+  return values.map((_, index) => {
+    const slice = values.slice(Math.max(0, index - window + 1), index + 1);
+    return slice.reduce((acc, v) => acc + v, 0) / slice.length;
+  });
+}
+
+export interface WeightProjection {
+  /** Variação estimada em kg/semana (regressão linear dos últimos pontos) */
+  kgPerWeek: number;
+  /** Data estimada para atingir a meta (ISO) ou null se não caminha para ela */
+  etaDate: string | null;
+}
+
+/** Projeta a tendência do peso por regressão linear simples. */
+export function weightProjection(
+  series: { date: string; kg: number }[],
+  goalKg: number | null,
+): WeightProjection {
+  if (series.length < 3) return { kgPerWeek: 0, etaDate: null };
+  const points = series.slice(-30);
+  const t0 = new Date(`${points[0].date}T12:00:00`).getTime();
+  const xs = points.map((point) => (new Date(`${point.date}T12:00:00`).getTime() - t0) / 86_400_000);
+  const ys = points.map((point) => point.kg);
+  const n = points.length;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  const denominator = xs.reduce((acc, x) => acc + (x - meanX) ** 2, 0);
+  if (!denominator) return { kgPerWeek: 0, etaDate: null };
+  const slopePerDay = xs.reduce((acc, x, i) => acc + (x - meanX) * (ys[i] - meanY), 0) / denominator;
+  const kgPerWeek = slopePerDay * 7;
+  let etaDate: string | null = null;
+  if (goalKg != null && Math.abs(slopePerDay) > 0.001) {
+    const current = ys[ys.length - 1];
+    const days = (goalKg - current) / slopePerDay;
+    if (days > 0 && days < 3650) {
+      const eta = new Date(`${points[points.length - 1].date}T12:00:00`);
+      eta.setDate(eta.getDate() + Math.round(days));
+      etaDate = eta.toISOString().slice(0, 10);
+    }
+  }
+  return { kgPerWeek, etaDate };
 }
